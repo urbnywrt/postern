@@ -1,0 +1,14 @@
+{"data":{"buildDate":"2026-10-05T00:00:00Z","buildRepo":"psiphon-tunnel-core","buildRev":"c4a09096ab"},"noticeType":"BuildInfo","timestamp":"2026-10-28T11:20:00.010Z"}
+{"data":{"sessionId":"0123456789abcdef0123456789abcdef"},"noticeType":"SessionId","timestamp":"2026-10-28T11:20:00.020Z"}
+{"data":{"ID":"postern"},"noticeType":"NetworkID","timestamp":"2026-10-28T11:20:00.030Z"}
+{"data":{"port":35005},"noticeType":"ListeningSocksProxyPort","timestamp":"2026-10-28T11:20:00.040Z"}
+{"data":{"count":0,"duration":"2.282µs","initialCount":0,"initialLimitTunnelProtocols":[],"initialLimitTunnelProtocolsCandidateCount":0,"limitTunnelDialPortNumbers":{},"limitTunnelProtocols":[],"region":"FI","replayCandidateCount":10},"noticeType":"CandidateServers","timestamp":"2026-10-28T11:20:00.120Z"}
+{"data":{"regions":[]},"noticeType":"AvailableEgressRegions","timestamp":"2026-10-28T11:20:00.121Z"}
+{"data":{"bytes":2097152,"duration":"812ms","url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloadedBytes","timestamp":"2026-10-28T11:20:01.010Z"}
+{"data":{"url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloaded","timestamp":"2026-10-28T11:20:01.344Z"}
+{"data":{"ID":"postern"},"noticeType":"NetworkID","timestamp":"2026-10-28T11:20:01.400Z"}
+{"data":{"diagnosticID":"3f1a9c2b7e","protocol":"OSSH","region":"DE"},"noticeType":"RequestingTactics","timestamp":"2026-10-28T11:20:01.500Z"}
+{"data":{"diagnosticID":"3f1a9c2b7e","protocol":"OSSH","region":"DE"},"noticeType":"RequestedTactics","timestamp":"2026-10-28T11:20:02.100Z"}
+{"data":{"ApplicationParameters":{}},"noticeType":"ApplicationParameters","timestamp":"2026-10-28T11:20:02.110Z"}
+{"data":{"count":0},"noticeType":"Tunnels","timestamp":"2026-10-28T11:21:35.000Z"}
+{"data":{},"noticeType":"Exiting","timestamp":"2026-10-28T11:21:35.100Z"}

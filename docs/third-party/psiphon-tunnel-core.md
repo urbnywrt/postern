@@ -83,11 +83,16 @@ the exit address has to be in it.
 
 How the agent tells (`internal/providers/psiphoncore`, `noServer`): `psiphon.json` sets
 `"EmitDiagnosticNotices": true`, so that the client writes its diagnostic notices too. When it
-starts to establish a tunnel it writes a `CandidateServers` notice; one for the country with
-`count` and `initialCount` 0, and no `ConnectingServer` notice after it, says that there is no
-server in it. This holds on the first start too: the server list downloaded after the scan has
-no server in that country either, so no `ConnectingServer` follows. A `ConnectingServer`,
-`ConnectedServerRegion` or a `Tunnels` notice that counts one or more says otherwise. An
+starts to establish a tunnel it writes a `CandidateServers` notice with the servers that its
+datastore has for the country. On a fresh cache that is 0 for every country, "any" included, so
+0 alone says nothing: the agent says "no server" only for a scan of `count` and `initialCount`
+0 with a `RemoteServerListResourceDownloaded` notice (the server list came) before or after it,
+and no `ConnectingServer` notice since. A node that cannot download the server list gets the
+usual message with the hint, never "no server". A later `CandidateServers` notice decides anew,
+and a `ConnectingServer`, `ConnectedServerRegion` or a `Tunnels` notice that counts one or more
+says that there is a server. The agent reads the whole of each notices file for this (they rotate
+at 1 MiB, about 18 minutes of a client with diagnostic notices), so the scan at the start of a
+generation is still there at the end of its ready timeout. An
 `AvailableEgressRegions` list that is not empty and lacks the country is taken as the same sign,
 but the public server list carries no regions, so in practice that list stays empty.
 

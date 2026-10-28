@@ -284,8 +284,18 @@ func (Driver) Container(in providers.Instance) dockerapi.ContainerSpec {
 	})
 }
 
-// maxNoticeTail is how much of the end of a notices file Ready reads.
-const maxNoticeTail = 256 << 10
+// maxNoticeTail is how much of the end of a notices file Ready reads for
+// the Tunnels notice. maxNoticeFile is how much it reads for noServer, only
+// when there is no tunnel: the whole of a file, which the client rotates at
+// 1 MiB, so that the CandidateServers notice of the start of a generation is
+// still in it at the end of the ready timeout. With diagnostic notices on, a
+// client writes about 460 lines of some 300 bytes in 150 s (some 140 KiB; a
+// real node had 82 KB after 95 s), so a file rotates only after some 18
+// minutes, and even maxNoticeTail would hold a whole generation.
+const (
+	maxNoticeTail = 256 << 10
+	maxNoticeFile = 2 << 20
+)
 
 // ProbeAddr is where the SOCKS connect of Ready goes when the notices do not
 // show a tunnel: a front of Telegram's DC 2 (an address, so that nothing is
@@ -328,7 +338,8 @@ func (Driver) Ready(ctx context.Context, in providers.Instance) error {
 }
 
 // noticesOf returns the notices of the client under its data root dir, the
-// older file first: the tail of each (readTail), nil when there are none.
+// older file first: each file up to maxNoticeFile (its tail beyond that), nil
+// when there are none.
 func noticesOf(dir string) []byte {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -337,7 +348,7 @@ func noticesOf(dir string) []byte {
 	defer func() { _ = root.Close() }()
 	var out []byte
 	for _, name := range slices.Backward(NoticeFiles) {
-		if b := readTail(root, name); len(b) > 0 {
+		if b := readTail(root, name, maxNoticeFile); len(b) > 0 {
 			out = append(append(out, b...), '\n')
 		}
 	}
@@ -351,11 +362,15 @@ func noticesOf(dir string) []byte {
 //
 //   - CandidateServers of region, a diagnostic notice (Render turns them on),
 //     which the client emits once it has scanned its datastore at the start
-//     of establishing: count and initialCount 0 say no server, other counts
-//     that there are some. On a fresh cache the datastore is still empty
-//     then, but the server list that comes next has no server in a country
-//     without servers either: no ConnectingServer follows;
-//   - ConnectingServer (diagnostic) and ConnectedServerRegion, and a Tunnels
+//     of establishing: count and initialCount 0 say no server once the
+//     server list has been downloaded (RemoteServerListResourceDownloaded,
+//     diagnostic too), before or after the scan; other counts say that there
+//     are some. On a fresh cache the scan finds nothing in any region, the
+//     empty one too: without the download, a node that cannot fetch the list
+//     would be told that its country has no server;
+//   - RemoteServerListResourceDownloaded after a scan of 0: no server, unless
+//     a server is tried after it;
+//   - ConnectingServer, ConnectedServer (diagnostic), ConnectedServerRegion, a Tunnels
 //     notice that counts one or more: there is a server;
 //   - AvailableEgressRegions, emitted with CandidateServers, as an extra
 //     sign: a list of regions that is not empty and lacks region says no
@@ -368,7 +383,9 @@ func noServer(notices []byte, region string) bool {
 	if region == "" {
 		return false
 	}
-	none := false
+	// zero is a scan of 0 for region that waits for the download of the
+	// server list; downloaded is that the list has been downloaded.
+	none, zero, downloaded := false, false, false
 	for line := range bytes.SplitSeq(notices, []byte("\n")) {
 		if !bytes.Contains(line, []byte(`"noticeType"`)) {
 			continue
@@ -392,13 +409,19 @@ func noServer(notices []byte, region string) bool {
 			}
 		case "CandidateServers":
 			if strings.EqualFold(d.Region, region) && d.Count != nil && d.InitialCount != nil {
-				none = *d.Count == 0 && *d.InitialCount == 0
+				zero = *d.Count == 0 && *d.InitialCount == 0
+				none = zero && downloaded
 			}
-		case "ConnectingServer", "ConnectedServerRegion":
-			none = false
+		case "RemoteServerListResourceDownloaded":
+			downloaded = true
+			if zero {
+				none = true
+			}
+		case "ConnectingServer", "ConnectedServer", "ConnectedServerRegion":
+			none, zero = false, false
 		case "Tunnels":
 			if d.Count != nil && *d.Count >= 1 {
-				none = false
+				none, zero = false, false
 			}
 		}
 	}
@@ -415,7 +438,7 @@ func tunnelNotice(dir string) (count int, seen bool) {
 	}
 	defer func() { _ = root.Close() }()
 	for _, name := range NoticeFiles {
-		if count, seen := TunnelCount(readTail(root, name)); seen {
+		if count, seen := TunnelCount(readTail(root, name, maxNoticeTail)); seen {
 			return count, true
 		}
 	}
@@ -496,10 +519,10 @@ func SOCKSConnect(conn net.Conn, addr []byte, port uint16) error {
 	return err
 }
 
-// readTail returns at most the last maxNoticeTail bytes of the regular file
-// name under root, nil when there is none. The container writes the file:
-// nothing leaves root.
-func readTail(root *os.Root, name string) []byte {
+// readTail returns at most the last limit bytes of the regular file name
+// under root, nil when there is none. The container writes the file: nothing
+// leaves root.
+func readTail(root *os.Root, name string, limit int64) []byte {
 	f, err := root.Open(name)
 	if err != nil {
 		return nil
@@ -509,12 +532,12 @@ func readTail(root *os.Root, name string) []byte {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil
 	}
-	if off := info.Size() - maxNoticeTail; off > 0 {
+	if off := info.Size() - limit; off > 0 {
 		if _, err := f.Seek(off, io.SeekStart); err != nil {
 			return nil
 		}
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxNoticeTail))
+	data, err := io.ReadAll(io.LimitReader(f, limit))
 	if err != nil {
 		return nil
 	}

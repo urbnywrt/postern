@@ -285,6 +285,11 @@ func TestNoServer(t *testing.T) {
 		connected   = `{"data":{"serverRegion":"FI"},"noticeType":"ConnectedServerRegion","timestamp":"2026-10-28T10:01:42.000Z"}`
 		candidates  = `{"data":{"count":3,"initialCount":3,"region":"FI"},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:01:43.000Z"}`
 		fakeRegions = `{"data":{"message":"\"AvailableEgressRegions\" []"},"noticeType":"Info","timestamp":"2026-10-28T10:01:44.000Z"}`
+		// The real lines of a scan for FI with nothing in the datastore, and
+		// of the download of the server list.
+		zeroFI   = `{"data":{"count":0,"duration":"2.282µs","initialCount":0,"initialLimitTunnelProtocols":[],"initialLimitTunnelProtocolsCandidateCount":0,"limitTunnelDialPortNumbers":{},"limitTunnelProtocols":[],"region":"FI","replayCandidateCount":10},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:05:01.120Z"}`
+		zeroAny  = `{"data":{"count":0,"duration":"2.104µs","initialCount":0,"initialLimitTunnelProtocols":[],"initialLimitTunnelProtocolsCandidateCount":0,"limitTunnelDialPortNumbers":{},"limitTunnelProtocols":[],"region":"","replayCandidateCount":10},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:05:01.120Z"}`
+		download = `{"data":{"url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloaded","timestamp":"2026-10-28T10:05:02.344Z"}`
 	)
 	for name, tc := range map[string]struct {
 		notices []byte
@@ -309,10 +314,69 @@ func TestNoServer(t *testing.T) {
 		"a tunnel since":                   {append(slices.Clone(fiProd), lines(noticeOne)...), "FI", false},
 		"not a notice of its kind":         {lines(fakeRegions), "FI", false},
 		"lower-case region":                {fiProd, "fi", true},
+		// A scan of 0 on a fresh cache says nothing until the server list is
+		// downloaded: a node that cannot download it has no server anywhere.
+		"0/0 without a download":          {lines(noticeNone, zeroFI, regionsNone), "FI", false},
+		"0/0, then a download":            {lines(zeroFI, regionsNone, download), "FI", true},
+		"0/0, a download, a connect":      {lines(zeroFI, download, connecting), "FI", false},
+		"a connect, then a new download":  {lines(zeroFI, download, connecting, download), "FI", false},
+		"a download, then a scan of 0":    {lines(download, zeroFI), "FI", true},
+		"a later scan with servers":       {lines(zeroFI, download, candidates), "FI", false},
+		"a later scan of 0 decides":       {lines(zeroFI, download, candidates, zeroFI), "FI", true},
+		"any country, 0/0 and a download": {lines(zeroAny, download), "", false},
+		"0/0 of any country is not FI's":  {lines(zeroAny, download), "FI", false},
 	} {
 		if got := noServer(tc.notices, tc.region); got != tc.want {
 			t.Errorf("%s: noServer = %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// The sequences of notice types of two runs on a real node, with a fresh
+// cache and diagnostic notices (Info, Warning and Error left out; the data of
+// the notices other than CandidateServers reduced): FI, where the server list
+// came and no server was tried, and any country, which connected.
+func TestNoServerRealRuns(t *testing.T) {
+	fi, anyRun := testNotices(t, "notices-fi-fresh"), testNotices(t, "notices-any-fresh")
+	beforeDownload := fi[:bytes.Index(fi, []byte(`{"data":{"url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloaded"`))]
+	beforeConnect := anyRun[:bytes.Index(anyRun, []byte(`{"data":{"candidateNumber":0`))]
+	for name, tc := range map[string]struct {
+		notices []byte
+		region  string
+		want    bool
+	}{
+		"FI":                        {fi, "FI", true},
+		"FI before the download":    {beforeDownload, "FI", false},
+		"any country":               {anyRun, "", false},
+		"any country, not yet":      {beforeConnect, "", false},
+		"any country's scan for FI": {anyRun, "FI", false},
+	} {
+		if got := noServer(tc.notices, tc.region); got != tc.want {
+			t.Errorf("%s: noServer = %v, want %v", name, got, tc.want)
+		}
+	}
+	// One server tried is enough: ConnectedServer alone says so too.
+	connected := []byte(`{"data":{"diagnosticID":"3f1a9c2b7e","protocol":"OSSH","region":"FI"},"noticeType":"ConnectedServer","timestamp":"2026-10-28T11:20:03.000Z"}` + "\n")
+	if noServer(slices.Concat(fi, connected), "FI") {
+		t.Error("noServer after a ConnectedServer = true")
+	}
+}
+
+// The scan at the start of a generation is still read after the ready
+// timeout of a noisy client: 600 KiB of Info notices after it.
+func TestNoticesOfReadsTheStartOfTheFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, NoticeFiles[0])
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	info := `{"data":{"message":"` + strings.Repeat("x", 250) + `"},"noticeType":"Info","timestamp":"2026-10-28T10:05:03.000Z"}`
+	notices := slices.Concat(testNotices(t, "notices-fi-diagnostic"), []byte(strings.Repeat(info+"\n", 600<<10/len(info))))
+	if err := os.WriteFile(p, notices, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !noServer(noticesOf(dir), "FI") {
+		t.Error("noServer of the notices of a noisy client = false")
 	}
 }
 
@@ -362,8 +426,9 @@ func TestReadyNoServerInTheCountry(t *testing.T) {
 		!strings.HasSuffix(err.Error(), "the CONNECT failed (SOCKS5 reply 1)") {
 		t.Errorf("any country: Ready = %v", err)
 	}
-	// The first generation, on a fresh cache: the real lines of the client,
-	// with the regions still empty, already give the clear message.
+	// The first generation, on a fresh cache: the real lines of the client.
+	// Before the server list is downloaded, the scan of 0 says nothing: the
+	// message of before, with the hint.
 	fresh := psiphon("FI")
 	fresh.CacheDir = t.TempDir()
 	fresh.Members[0].Port = in.Members[0].Port
@@ -379,16 +444,25 @@ func TestReadyNoServerInTheCountry(t *testing.T) {
 	if err := os.WriteFile(p, firstRun, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	const hintFI = " (if this lasts, Psiphon may have no reachable server in FI: try another country or any)"
+	if err := (Driver{}).Ready(t.Context(), fresh); err == nil || !strings.HasPrefix(err.Error(), "psiphon: no tunnel yet: ") || !strings.HasSuffix(err.Error(), hintFI) {
+		t.Errorf("fresh cache, no download: Ready = %v", err)
+	}
+	// The server list came, and no server of FI was tried: the clear message.
+	downloaded := append(slices.Clone(firstRun), lines(`{"data":{"url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloaded","timestamp":"2026-10-28T10:05:02.344Z"}`)...)
+	if err := os.WriteFile(p, downloaded, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := (Driver{}).Ready(t.Context(), fresh); err == nil || err.Error() != want {
-		t.Errorf("fresh cache: Ready = %v, want %s", err, want)
+		t.Errorf("fresh cache, downloaded: Ready = %v, want %s", err, want)
 	}
 	// A ConnectingServer after it: FI has a server, which is not reachable yet.
 	connecting := `{"data":{"candidateNumber":0,"diagnosticID":"3f1a9c2b7e","protocol":"OSSH","region":"FI"},"noticeType":"ConnectingServer","timestamp":"2026-10-28T10:05:03.000Z"}`
-	if err := os.WriteFile(p, append(slices.Clone(firstRun), lines(connecting)...), 0o600); err != nil {
+	if err := os.WriteFile(p, append(slices.Clone(downloaded), lines(connecting)...), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (Driver{}).Ready(t.Context(), fresh); err == nil ||
-		!strings.HasSuffix(err.Error(), " (if this lasts, Psiphon may have no reachable server in FI: try another country or any)") {
+		!strings.HasSuffix(err.Error(), hintFI) {
 		t.Errorf("fresh cache, connecting: Ready = %v", err)
 	}
 
