@@ -67,3 +67,27 @@ remote server list with its signature key, as warp-plus (`psiphon/p.go`) and Obl
 statement from Psiphon allows this use, and Psiphon may withdraw it. An operator with partner ids
 sets them on the egress (propagation channel id and sponsor id). Psiphon egresses stay marked
 experimental.
+
+## Exit country
+
+A Psiphon egress goes out of **any country** (the default for a new one: `EgressRegion` is `""`
+in `psiphon.json`, and Psiphon picks the server) or of one country of the list. Psiphon does not
+have servers in every country of the list at every moment: on 2026-10-28 a node found none in
+`FI`, while `DE`, `NL`, `US` and `SG` had tunnels within seconds. An egress whose country has
+no server never comes up, and its generations fail after the ready timeout with
+`psiphon: Psiphon has no server in FI at the moment; choose another country or "any"` when the
+notices of the client show it; otherwise with the usual `psiphon: no tunnel yet: ...`. Any
+country is the safe choice; choose a country only when the exit address has to be in it.
+
+How the agent tells (`internal/providers/psiphoncore`, `noServer`), from the notices that the
+client writes without diagnostic notices: `AvailableEgressRegions` lists the regions of the
+servers in its datastore when it starts to establish a tunnel, and a list that is not empty and
+lacks the country says that there is no server in it. The list is empty on a first start, before
+the server list is downloaded, and then says nothing; the next generation starts from the cache of
+the one before, with the list. With diagnostic notices on, a `CandidateServers` notice with
+`count` and `initialCount` 0 for the country says the same. A `ConnectingServer`,
+`ConnectedServerRegion` or a `Tunnels` notice that counts one or more since says otherwise.
+
+Any country needs an agent of v1.0.1 or newer (capability `egress-psiphon-any`): an agent of
+v1.0.0 refuses a Psiphon egress without a country, so the panel refuses to send it one and asks
+to upgrade the node; the egresses with a country go on as before.

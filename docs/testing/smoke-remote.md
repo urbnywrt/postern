@@ -23,7 +23,7 @@ containers that Postern makes and the firewall rules that you add on the first, 
 | `<SERVER_B_IP>` | step 10: the public IPv4 address of the second test server, which runs the VLESS server |
 | `<REALITY_PORT>` | step 10: the port of the VLESS server: 443 when it is free on the second server, 8443 otherwise |
 | `<REALITY_SNI>` | step 10: the server name that REALITY borrows: use `dl.google.com` (it works with Xray 26.3.27; `www.microsoft.com` fails). To check another site, run `openssl s_client -connect <site>:443 -tls1_3 -alpn h2 </dev/null` from the second server: it must negotiate TLS 1.3 and h2, then try it in step 10.2 |
-| `<CC>` | step 10: the exit country of Psiphon, two letters |
+| `<CC>` | step 10: the exit country of Psiphon, two letters, or «Any country» (the default, and the safe choice: a country may have no Psiphon server at the moment) |
 
 ## What you need
 
