@@ -76,17 +76,26 @@ have servers in every country of the list at every moment: on 2026-10-28 a node 
 `FI`, while `DE`, `NL`, `US` and `SG` had tunnels within seconds. An egress whose country has
 no server never comes up, and its generations fail after the ready timeout with
 `psiphon: Psiphon has no server in FI at the moment; choose another country or "any"` when the
-notices of the client show it; otherwise with the usual `psiphon: no tunnel yet: ...`. Any
-country is the safe choice; choose a country only when the exit address has to be in it.
+notices of the client show it. Otherwise they fail with the usual `psiphon: no tunnel yet: ...`,
+which for an egress with a country ends in `(if this lasts, Psiphon may have no reachable server
+in FI: try another country or any)`. Any country is the safe choice; choose a country only when
+the exit address has to be in it.
 
-How the agent tells (`internal/providers/psiphoncore`, `noServer`), from the notices that the
-client writes without diagnostic notices: `AvailableEgressRegions` lists the regions of the
-servers in its datastore when it starts to establish a tunnel, and a list that is not empty and
-lacks the country says that there is no server in it. The list is empty on a first start, before
-the server list is downloaded, and then says nothing; the next generation starts from the cache of
-the one before, with the list. With diagnostic notices on, a `CandidateServers` notice with
-`count` and `initialCount` 0 for the country says the same. A `ConnectingServer`,
-`ConnectedServerRegion` or a `Tunnels` notice that counts one or more since says otherwise.
+How the agent tells (`internal/providers/psiphoncore`, `noServer`): `psiphon.json` sets
+`"EmitDiagnosticNotices": true`, so that the client writes its diagnostic notices too. When it
+starts to establish a tunnel it writes a `CandidateServers` notice; one for the country with
+`count` and `initialCount` 0, and no `ConnectingServer` notice after it, says that there is no
+server in it. This holds on the first start too: the server list downloaded after the scan has
+no server in that country either, so no `ConnectingServer` follows. A `ConnectingServer`,
+`ConnectedServerRegion` or a `Tunnels` notice that counts one or more says otherwise. An
+`AvailableEgressRegions` list that is not empty and lacks the country is taken as the same sign,
+but the public server list carries no regions, so in practice that list stays empty.
+
+The diagnostic notices stay on the node: they go to the notices files under the cache of the
+generation, which the client rotates at 1 MiB (two files, `notices` and `notices.1`), and to the
+log of the container, which is capped at two files of 5 MB. They are not sent to the panel. With
+`EmitDiagnosticNetworkParameters` left off, the client redacts the network parameters (such as
+the URLs of downloads) in them.
 
 Any country needs an agent of v1.0.1 or newer (capability `egress-psiphon-any`): an agent of
 v1.0.0 refuses a Psiphon egress without a country, so the panel refuses to send it one and asks
