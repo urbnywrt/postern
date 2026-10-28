@@ -1,0 +1,6 @@
+{"data":{"port":35005},"noticeType":"ListeningSocksProxyPort","timestamp":"2026-10-28T09:53:47.802Z"}
+{"data":{"count":0},"noticeType":"Tunnels","timestamp":"2026-10-28T09:53:47.811Z"}
+{"data":{"count":0,"duration":"2.104µs","initialCount":0,"initialLimitTunnelProtocols":[],"initialLimitTunnelProtocolsCandidateCount":0,"limitTunnelDialPortNumbers":{},"limitTunnelProtocols":[],"region":"DE","replayCandidateCount":10},"noticeType":"CandidateServers","timestamp":"2026-10-28T09:53:47.930Z"}
+{"data":{"regions":[]},"noticeType":"AvailableEgressRegions","timestamp":"2026-10-28T09:53:47.931Z"}
+{"data":{"url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloaded","timestamp":"2026-10-28T09:53:48.910Z"}
+{"data":{"DSLPrioritized":false,"candidateNumber":0,"candidatesMovedToFront":0,"diagnosticID":"3f1a9c2b7e","establishedTunnelsCount":0,"firstFrontedMeekCandidate":-1,"isReplay":false,"networkType":"UNKNOWN","protocol":"OSSH","region":"DE","replayIgnoredChange":false,"uniqueCandidateEstimate":12},"noticeType":"ConnectingServer","timestamp":"2026-10-28T09:53:49.017Z"}

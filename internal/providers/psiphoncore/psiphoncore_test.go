@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -258,6 +259,111 @@ const (
 )
 
 func lines(ls ...string) []byte { return []byte(strings.Join(ls, "\n") + "\n") }
+
+// testNotices reads the notices of a run of the client from testdata.
+func testNotices(t *testing.T, name string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// The notices of runs on a real node: FI with diagnostic notices (the
+// CandidateServers notice counts none for FI, and no ConnectingServer comes),
+// FI without them (the AvailableEgressRegions of a datastore with servers has
+// no FI), and DE, whose datastore was empty at the start and which then
+// connects.
+func TestNoServer(t *testing.T) {
+	fiDiag, fiProd, de := testNotices(t, "notices-fi-diagnostic"), testNotices(t, "notices-fi-production"), testNotices(t, "notices-de-connecting")
+	const (
+		regionsNone = `{"data":{"regions":[]},"noticeType":"AvailableEgressRegions","timestamp":"2026-10-28T10:01:32.627Z"}`
+		regionsFI   = `{"data":{"regions":["DE","FI"]},"noticeType":"AvailableEgressRegions","timestamp":"2026-10-28T10:01:40.000Z"}`
+		connecting  = `{"data":{"protocol":"OSSH","region":"FI"},"noticeType":"ConnectingServer","timestamp":"2026-10-28T10:01:41.000Z"}`
+		connected   = `{"data":{"serverRegion":"FI"},"noticeType":"ConnectedServerRegion","timestamp":"2026-10-28T10:01:42.000Z"}`
+		candidates  = `{"data":{"count":3,"initialCount":3,"region":"FI"},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:01:43.000Z"}`
+		fakeRegions = `{"data":{"message":"\"AvailableEgressRegions\" []"},"noticeType":"Info","timestamp":"2026-10-28T10:01:44.000Z"}`
+	)
+	for name, tc := range map[string]struct {
+		notices []byte
+		region  string
+		want    bool
+	}{
+		"FI, diagnostic":                   {fiDiag, "FI", true},
+		"FI, production":                   {fiProd, "FI", true},
+		"DE in the regions":                {fiProd, "DE", false},
+		"DE connects":                      {de, "DE", false},
+		"DE before it connects":            {de[:bytes.Index(de, []byte(`{"data":{"DSLPrioritized"`))], "DE", true},
+		"another region's candidates":      {fiDiag, "DE", false},
+		"any country":                      {fiDiag, "", false},
+		"any country, production":          {fiProd, "", false},
+		"no notices":                       {nil, "FI", false},
+		"an empty region list says little": {lines(regionsNone), "FI", false},
+		"FI listed later":                  {append(slices.Clone(fiProd), lines(regionsFI)...), "FI", false},
+		"a connect since":                  {append(slices.Clone(fiDiag), lines(connecting)...), "FI", false},
+		"a connected region since":         {append(slices.Clone(fiProd), lines(connected)...), "FI", false},
+		"candidates since":                 {append(slices.Clone(fiDiag), lines(candidates)...), "FI", false},
+		"initial candidates only":          {lines(`{"data":{"count":0,"initialCount":2,"region":"FI"},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:01:43.000Z"}`), "FI", false},
+		"a tunnel since":                   {append(slices.Clone(fiProd), lines(noticeOne)...), "FI", false},
+		"not a notice of its kind":         {lines(fakeRegions), "FI", false},
+		"lower-case region":                {fiProd, "fi", true},
+	} {
+		if got := noServer(tc.notices, tc.region); got != tc.want {
+			t.Errorf("%s: noServer = %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// Ready says plainly that Psiphon has no server in the country when the
+// notices show it, and what it said before otherwise.
+func TestReadyNoServerInTheCountry(t *testing.T) {
+	in := psiphon("FI")
+	in.CacheDir = t.TempDir()
+	in.Members[0].Port = socks5Connect(t, 1, nil)
+	write := func(name string, data []byte) {
+		t.Helper()
+		p := filepath.Join(in.CacheDir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const want = `psiphon: Psiphon has no server in FI at the moment; choose another country or "any"`
+	for _, name := range []string{"notices-fi-diagnostic", "notices-fi-production"} {
+		write(NoticeFiles[0], testNotices(t, name))
+		if err := (Driver{}).Ready(t.Context(), in); err == nil || err.Error() != want {
+			t.Errorf("%s: Ready = %v, want %s", name, err, want)
+		}
+	}
+	// Just rotated: the older file has the regions, the newer one nothing that
+	// says otherwise.
+	write(NoticeFiles[1], testNotices(t, "notices-fi-production"))
+	write(NoticeFiles[0], lines(noticeStart))
+	if err := (Driver{}).Ready(t.Context(), in); err == nil || err.Error() != want {
+		t.Errorf("after a rotation: Ready = %v, want %s", err, want)
+	}
+	// The newer file has the connect: the message of before.
+	write(NoticeFiles[0], testNotices(t, "notices-de-connecting"))
+	in.Country = "DE"
+	if err := (Driver{}).Ready(t.Context(), in); err == nil || !strings.Contains(err.Error(), "the client reports no tunnel, and a connect through it fails") {
+		t.Errorf("DE connecting: Ready = %v", err)
+	}
+	// Any country: never "no server in".
+	in.Country = ""
+	write(NoticeFiles[0], testNotices(t, "notices-fi-diagnostic"))
+	if err := (Driver{}).Ready(t.Context(), in); err == nil || strings.Contains(err.Error(), "no server in") {
+		t.Errorf("any country: Ready = %v", err)
+	}
+	// A tunnel through the CONNECT is a tunnel, whatever the notices say.
+	in.Country = "FI"
+	in.Members[0].Port = socks5Connect(t, 0, nil)
+	if err := (Driver{}).Ready(t.Context(), in); err != nil {
+		t.Errorf("Ready with a CONNECT that succeeds = %v", err)
+	}
+}
 
 func TestTunnelCount(t *testing.T) {
 	for name, tc := range map[string]struct {

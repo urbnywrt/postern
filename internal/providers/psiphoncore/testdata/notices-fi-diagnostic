@@ -1,0 +1,5 @@
+{"data":{"port":35005},"noticeType":"ListeningSocksProxyPort","timestamp":"2026-10-28T10:05:00.981Z"}
+{"data":{"count":0},"noticeType":"Tunnels","timestamp":"2026-10-28T10:05:01.002Z"}
+{"data":{"count":0,"duration":"2.282µs","initialCount":0,"initialLimitTunnelProtocols":[],"initialLimitTunnelProtocolsCandidateCount":0,"limitTunnelDialPortNumbers":{},"limitTunnelProtocols":[],"region":"FI","replayCandidateCount":10},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:05:01.120Z"}
+{"data":{"regions":[]},"noticeType":"AvailableEgressRegions","timestamp":"2026-10-28T10:05:01.121Z"}
+{"data":{"url":"[redacted]"},"noticeType":"RemoteServerListResourceDownloaded","timestamp":"2026-10-28T10:05:02.344Z"}

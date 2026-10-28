@@ -307,9 +307,87 @@ func (Driver) Ready(ctx context.Context, in providers.Instance) error {
 		why = "the client reports no tunnel"
 	}
 	if err := socksConnect(ctx, in.Members[0].Port, ProbeAddr); err != nil {
+		if region := strings.ToUpper(in.Country); noServer(noticesOf(hostDataRoot(in)), region) {
+			return fmt.Errorf("psiphon: Psiphon has no server in %s at the moment; choose another country or \"any\"", region)
+		}
 		return fmt.Errorf("psiphon: no tunnel yet: %s, and a connect through it fails: %w", why, err)
 	}
 	return nil
+}
+
+// noticesOf returns the notices of the client under its data root dir, the
+// older file first: the tail of each (readTail), nil when there are none.
+func noticesOf(dir string) []byte {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = root.Close() }()
+	var out []byte
+	for _, name := range slices.Backward(NoticeFiles) {
+		if b := readTail(root, name); len(b) > 0 {
+			out = append(append(out, b...), '\n')
+		}
+	}
+	return out
+}
+
+// noServer reads notices, one JSON object a line and the oldest first, and
+// reports whether they show that Psiphon has no server in region (two
+// letters; "" is any country, of which it never says so). The last notice
+// that tells decides:
+//
+//   - AvailableEgressRegions, which the client emits without diagnostic
+//     notices too, once it has scanned its datastore at the start of
+//     establishing: a list of regions that is not empty and lacks region says
+//     no server; an empty list is a datastore with nothing in it yet (a first
+//     start, before the server list is downloaded), and says nothing;
+//   - CandidateServers of region, a diagnostic notice: count and initialCount
+//     0 say no server, other counts that there are some;
+//   - ConnectingServer (diagnostic) and ConnectedServerRegion, and a Tunnels
+//     notice that counts one or more: there was a server.
+//
+// Lines that are not such a notice are skipped, a cut first line too.
+func noServer(notices []byte, region string) bool {
+	region = strings.ToUpper(region)
+	if region == "" {
+		return false
+	}
+	none := false
+	for line := range bytes.SplitSeq(notices, []byte("\n")) {
+		if !bytes.Contains(line, []byte(`"noticeType"`)) {
+			continue
+		}
+		var n struct {
+			NoticeType string `json:"noticeType"`
+			Data       struct {
+				Regions      []string `json:"regions"`
+				Region       string   `json:"region"`
+				Count        *int     `json:"count"`
+				InitialCount *int     `json:"initialCount"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(line, &n) != nil {
+			continue
+		}
+		switch d := n.Data; n.NoticeType {
+		case "AvailableEgressRegions":
+			if len(d.Regions) > 0 {
+				none = !slices.Contains(d.Regions, region)
+			}
+		case "CandidateServers":
+			if strings.EqualFold(d.Region, region) && d.Count != nil && d.InitialCount != nil {
+				none = *d.Count == 0 && *d.InitialCount == 0
+			}
+		case "ConnectingServer", "ConnectedServerRegion":
+			none = false
+		case "Tunnels":
+			if d.Count != nil && *d.Count >= 1 {
+				none = false
+			}
+		}
+	}
+	return none
 }
 
 // tunnelNotice returns the count of the last Tunnels notice of the client
