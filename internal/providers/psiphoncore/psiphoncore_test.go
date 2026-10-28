@@ -96,7 +96,8 @@ func TestRenderSettings(t *testing.T) {
 		"LocalSocksProxyPort": 35005.0, "ListenInterface": "lo", "DisableLocalHTTPProxy": true,
 		"EgressRegion": "DE", "PropagationChannelId": DefaultPartnerID, "SponsorId": DefaultPartnerID,
 		"RemoteServerListDownloadFilename": "remote_server_list", "DataRootDirectory": "/var/cache/egress",
-		"EstablishTunnelTimeoutSeconds": 0.0, // no limit: the agent's ready timeout decides
+		"EstablishTunnelTimeoutSeconds": 0.0,  // no limit: the agent's ready timeout decides
+		"EmitDiagnosticNotices":         true, // CandidateServers and ConnectingServer tell a country without servers
 	} {
 		if c[k] != want {
 			t.Errorf("%s = %v, want %v", k, c[k], want)
@@ -348,15 +349,49 @@ func TestReadyNoServerInTheCountry(t *testing.T) {
 	// The newer file has the connect: the message of before.
 	write(NoticeFiles[0], testNotices(t, "notices-de-connecting"))
 	in.Country = "DE"
-	if err := (Driver{}).Ready(t.Context(), in); err == nil || !strings.Contains(err.Error(), "the client reports no tunnel, and a connect through it fails") {
+	// With a country, a hint that the country may be the reason.
+	const hint = " (if this lasts, Psiphon may have no reachable server in DE: try another country or any)"
+	if err := (Driver{}).Ready(t.Context(), in); err == nil || !strings.HasPrefix(err.Error(), "psiphon: no tunnel yet: the client reports no tunnel, and a connect through it fails: ") ||
+		!strings.HasSuffix(err.Error(), hint) {
 		t.Errorf("DE connecting: Ready = %v", err)
 	}
-	// Any country: never "no server in".
+	// Any country: never "no server in", and no hint.
 	in.Country = ""
 	write(NoticeFiles[0], testNotices(t, "notices-fi-diagnostic"))
-	if err := (Driver{}).Ready(t.Context(), in); err == nil || strings.Contains(err.Error(), "no server in") {
+	if err := (Driver{}).Ready(t.Context(), in); err == nil || strings.Contains(err.Error(), "no server in") || strings.Contains(err.Error(), "if this lasts") ||
+		!strings.HasSuffix(err.Error(), "the CONNECT failed (SOCKS5 reply 1)") {
 		t.Errorf("any country: Ready = %v", err)
 	}
+	// The first generation, on a fresh cache: the real lines of the client,
+	// with the regions still empty, already give the clear message.
+	fresh := psiphon("FI")
+	fresh.CacheDir = t.TempDir()
+	fresh.Members[0].Port = in.Members[0].Port
+	p := filepath.Join(fresh.CacheDir, NoticeFiles[0])
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	firstRun := lines(
+		`{"data":{"count":0},"noticeType":"Tunnels","timestamp":"2026-10-28T10:05:01.002Z"}`,
+		`{"data":{"count":0,"duration":"2.282µs","initialCount":0,"initialLimitTunnelProtocols":[],"initialLimitTunnelProtocolsCandidateCount":0,"limitTunnelDialPortNumbers":{},"limitTunnelProtocols":[],"region":"FI","replayCandidateCount":10},"noticeType":"CandidateServers","timestamp":"2026-10-28T10:05:01.120Z"}`,
+		`{"data":{"regions":[]},"noticeType":"AvailableEgressRegions","timestamp":"2026-10-28T10:05:01.121Z"}`,
+	)
+	if err := os.WriteFile(p, firstRun, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Driver{}).Ready(t.Context(), fresh); err == nil || err.Error() != want {
+		t.Errorf("fresh cache: Ready = %v, want %s", err, want)
+	}
+	// A ConnectingServer after it: FI has a server, which is not reachable yet.
+	connecting := `{"data":{"candidateNumber":0,"diagnosticID":"3f1a9c2b7e","protocol":"OSSH","region":"FI"},"noticeType":"ConnectingServer","timestamp":"2026-10-28T10:05:03.000Z"}`
+	if err := os.WriteFile(p, append(slices.Clone(firstRun), lines(connecting)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Driver{}).Ready(t.Context(), fresh); err == nil ||
+		!strings.HasSuffix(err.Error(), " (if this lasts, Psiphon may have no reachable server in FI: try another country or any)") {
+		t.Errorf("fresh cache, connecting: Ready = %v", err)
+	}
+
 	// A tunnel through the CONNECT is a tunnel, whatever the notices say.
 	in.Country = "FI"
 	in.Members[0].Port = socks5Connect(t, 0, nil)

@@ -10,5 +10,6 @@
   "RemoteServerListDownloadFilename": "remote_server_list",
   "DataRootDirectory": "/var/cache/egress",
   "NetworkID": "postern",
-  "EstablishTunnelTimeoutSeconds": 0
+  "EstablishTunnelTimeoutSeconds": 0,
+  "EmitDiagnosticNotices": true
 }

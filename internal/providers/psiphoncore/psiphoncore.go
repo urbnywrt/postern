@@ -176,6 +176,12 @@ type config struct {
 	DataRootDirectory                  string `json:"DataRootDirectory"`
 	NetworkID                          string `json:"NetworkID"`
 	EstablishTunnelTimeoutSeconds      int    `json:"EstablishTunnelTimeoutSeconds"`
+	// EmitDiagnosticNotices is true: the client writes its diagnostic
+	// notices as well, among them CandidateServers and ConnectingServer, by
+	// which Ready tells a country without servers (noServer). They stay on
+	// the node: the notices files rotate at 1 MiB, two files, and the log of
+	// the container is capped (providers.ContainerSpec).
+	EmitDiagnosticNotices bool `json:"EmitDiagnosticNotices"`
 }
 
 // Render checks the instance (a PSIPHON egress with one member, which has
@@ -211,6 +217,7 @@ func (Driver) Render(in providers.Instance) (map[string][]byte, error) {
 		DataRootDirectory:                  dataRoot(in),
 		NetworkID:                          "postern",
 		EstablishTunnelTimeoutSeconds:      establishTimeout,
+		EmitDiagnosticNotices:              true,
 	}); err != nil {
 		return nil, fmt.Errorf("psiphon: %w", err)
 	}
@@ -307,10 +314,15 @@ func (Driver) Ready(ctx context.Context, in providers.Instance) error {
 		why = "the client reports no tunnel"
 	}
 	if err := socksConnect(ctx, in.Members[0].Port, ProbeAddr); err != nil {
-		if region := strings.ToUpper(in.Country); noServer(noticesOf(hostDataRoot(in)), region) {
+		region := strings.ToUpper(in.Country)
+		if noServer(noticesOf(hostDataRoot(in)), region) {
 			return fmt.Errorf("psiphon: Psiphon has no server in %s at the moment; choose another country or \"any\"", region)
 		}
-		return fmt.Errorf("psiphon: no tunnel yet: %s, and a connect through it fails: %w", why, err)
+		hint := ""
+		if region != "" {
+			hint = " (if this lasts, Psiphon may have no reachable server in " + region + ": try another country or any)"
+		}
+		return fmt.Errorf("psiphon: no tunnel yet: %s, and a connect through it fails: %w%s", why, err, hint)
 	}
 	return nil
 }
@@ -337,15 +349,18 @@ func noticesOf(dir string) []byte {
 // letters; "" is any country, of which it never says so). The last notice
 // that tells decides:
 //
-//   - AvailableEgressRegions, which the client emits without diagnostic
-//     notices too, once it has scanned its datastore at the start of
-//     establishing: a list of regions that is not empty and lacks region says
-//     no server; an empty list is a datastore with nothing in it yet (a first
-//     start, before the server list is downloaded), and says nothing;
-//   - CandidateServers of region, a diagnostic notice: count and initialCount
-//     0 say no server, other counts that there are some;
+//   - CandidateServers of region, a diagnostic notice (Render turns them on),
+//     which the client emits once it has scanned its datastore at the start
+//     of establishing: count and initialCount 0 say no server, other counts
+//     that there are some. On a fresh cache the datastore is still empty
+//     then, but the server list that comes next has no server in a country
+//     without servers either: no ConnectingServer follows;
 //   - ConnectingServer (diagnostic) and ConnectedServerRegion, and a Tunnels
-//     notice that counts one or more: there was a server.
+//     notice that counts one or more: there is a server;
+//   - AvailableEgressRegions, emitted with CandidateServers, as an extra
+//     sign: a list of regions that is not empty and lacks region says no
+//     server; an empty list says nothing (the public server list carries no
+//     region, so in practice it stays empty).
 //
 // Lines that are not such a notice are skipped, a cut first line too.
 func noServer(notices []byte, region string) bool {
