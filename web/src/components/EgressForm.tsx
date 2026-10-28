@@ -61,6 +61,8 @@ interface Values {
 
 /** The value of the node field for "every node": a Select has no empty value. */
 const EVERY_NODE = "*";
+/** The value of «any country» in the select of a psiphon egress: the country is "". */
+const ANY_COUNTRY = "*";
 
 function initialOf(egress: Egress | undefined): Values {
   const p = egress?.params;
@@ -184,7 +186,6 @@ export function EgressForm({ egress, onDone, onCancel }: EgressFormProps) {
       uri: has(v, "uri") && !editing && v.uri.trim() === "" ? "required" : null,
       url: has(v, "url") ? validateSubscriptionUrl(v.url, !editing) : null,
       selectText: has(v, "select") && v.select === "name" ? validateSelectName(v.selectText) : null,
-      country: has(v, "country") && v.country === "" ? "required" : null,
       propagationChannelId: has(v, "propagationChannelId") ? validatePartnerId(v.propagationChannelId, v.sponsorId) : null,
       sponsorId: has(v, "sponsorId") ? validatePartnerId(v.sponsorId, v.propagationChannelId) : null,
     };
@@ -252,7 +253,10 @@ export function EgressForm({ egress, onDone, onCancel }: EgressFormProps) {
     { value: EVERY_NODE, label: t("egress.everyNode") },
     ...(nodes.data ?? []).map((node) => ({ value: node.id, label: node.name })),
   ];
-  const countryData = PSIPHON_COUNTRIES.map((code) => ({ value: code, label: `${countryName(code, i18n.language)} (${code})` }));
+  const countryData = [
+    { value: ANY_COUNTRY, label: t("egress.form.countryAny") },
+    ...PSIPHON_COUNTRIES.map((code) => ({ value: code, label: `${countryName(code, i18n.language)} (${code})` })),
+  ];
   const shown = verdict?.asked === asked ? verdict.answer : undefined;
 
   return (
@@ -376,7 +380,17 @@ export function EgressForm({ egress, onDone, onCancel }: EgressFormProps) {
         ) : null}
 
         {has(values, "country") ? (
-          <Select label={t("egress.form.country")} data={countryData} searchable {...fields.bindSelect("country")} />
+          <Select
+            label={t("egress.form.country")}
+            description={t("egress.form.countryHint")}
+            data={countryData}
+            searchable
+            value={values.country === "" ? ANY_COUNTRY : values.country}
+            onChange={(value) => {
+              form.set("country", value === null || value === ANY_COUNTRY ? "" : value);
+            }}
+            allowDeselect={false}
+          />
         ) : null}
 
         {has(values, "propagationChannelId") ? (

@@ -30,7 +30,7 @@ const (
 //	xray-subscription  url, select ("all", also what empty means; "first";
 //	                   "name:<text>")
 //	warp               none
-//	psiphon            country (two letters)
+//	psiphon            country (two letters, or empty: any country)
 //
 // password, uri and url are secrets: they are in requests only, and are empty
 // in every response.
@@ -60,7 +60,9 @@ type EgressParams struct {
 	// letter case aside).
 	Select string `protobuf:"bytes,8,opt,name=select,proto3" json:"select,omitempty"`
 	// country is the exit country of a psiphon egress, two letters, one of those
-	// that Postern offers for Psiphon.
+	// that Postern offers for Psiphon, or empty: any country, Psiphon picks the
+	// server (the default; a country may have no Psiphon server at the moment).
+	// A node needs the capability egress-psiphon-any for an empty one.
 	Country string `protobuf:"bytes,9,opt,name=country,proto3" json:"country,omitempty"`
 	// propagation_channel_id and sponsor_id are the Psiphon partner ids of a
 	// psiphon egress, 16 hex digits each, both or neither; neither is the ids of

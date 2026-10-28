@@ -124,10 +124,25 @@ func TestCountries(t *testing.T) {
 	if got := strings.Join(Countries(), " "); got != want {
 		t.Errorf("Countries = %s\nwant       %s", got, want)
 	}
-	for _, c := range []string{"", "XX", "RU", "DEU", "D", " DE"} {
+	for _, c := range []string{"XX", "RU", "DEU", "D", " DE", " "} {
 		if _, err := (Driver{}).Render(psiphon(c)); err == nil {
 			t.Errorf("country %q accepted", c)
 		}
+	}
+}
+
+// No country is any country: EgressRegion "", and Psiphon picks the server.
+func TestRenderAnyCountry(t *testing.T) {
+	files, err := Driver{}.Render(psiphon(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c map[string]any
+	if err := json.Unmarshal(files[ConfigFile], &c); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := c["EgressRegion"]; !ok || got != "" {
+		t.Errorf("EgressRegion = %v (present %v), want \"\"", got, ok)
 	}
 }
 

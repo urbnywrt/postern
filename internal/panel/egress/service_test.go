@@ -58,6 +58,8 @@ func TestCreateEgressOfEachKind(t *testing.T) {
 		{"psiphon", &panelv1.CreateEgressRequest{
 			Kind: "psiphon", Params: &panelv1.EgressParams{Country: "de"},
 		}, `{"country":"DE"}`, &panelv1.EgressParams{Country: "DE"}, "", false},
+		{"psiphon in any country", &panelv1.CreateEgressRequest{Kind: "psiphon"},
+			`{"country":""}`, &panelv1.EgressParams{}, "", false},
 		{"psiphon with partner ids", &panelv1.CreateEgressRequest{
 			Kind: "psiphon", Params: &panelv1.EgressParams{Country: "DE", PropagationChannelId: "0123456789abcdef", SponsorId: " FEDCBA9876543210 "},
 		}, `{"country":"DE","propagation_channel_id":"0123456789ABCDEF","sponsor_id":"FEDCBA9876543210"}`,
@@ -84,14 +86,14 @@ func TestCreateEgressOfEachKind(t *testing.T) {
 	}
 
 	list, err := e.egresses.ListEgresses(e.ctx, connect.NewRequest(&panelv1.ListEgressesRequest{}))
-	if err != nil || len(list.Msg.GetEgresses()) != 11 {
-		t.Fatalf("ListEgresses = %d, %v; want 11", len(list.Msg.GetEgresses()), err)
+	if err != nil || len(list.Msg.GetEgresses()) != 12 {
+		t.Fatalf("ListEgresses = %d, %v; want 12", len(list.Msg.GetEgresses()), err)
 	}
 	// Another node sees the egresses of every node, not those of n.
 	other := e.addNode("other")
 	list, err = e.egresses.ListEgresses(e.ctx, connect.NewRequest(&panelv1.ListEgressesRequest{NodeId: other.ID}))
-	if err != nil || len(list.Msg.GetEgresses()) != 10 || slices.ContainsFunc(list.Msg.GetEgresses(), func(eg *panelv1.Egress) bool { return eg.GetNodeId() != "" }) {
-		t.Errorf("ListEgresses of another node = %v, %v; want the 10 of every node", list.Msg.GetEgresses(), err)
+	if err != nil || len(list.Msg.GetEgresses()) != 11 || slices.ContainsFunc(list.Msg.GetEgresses(), func(eg *panelv1.Egress) bool { return eg.GetNodeId() != "" }) {
+		t.Errorf("ListEgresses of another node = %v, %v; want the 11 of every node", list.Msg.GetEgresses(), err)
 	}
 	e.assertNoSecretsLogged()
 }
@@ -128,7 +130,6 @@ func TestCreateEgressRefusesWhatTheNodeWouldNotRun(t *testing.T) {
 		{"xray-subscription without a URL", &panelv1.CreateEgressRequest{Kind: "xray-subscription"}, connect.CodeInvalidArgument, "url"},
 		{"xray-subscription of an ftp URL", &panelv1.CreateEgressRequest{Kind: "xray-subscription", Params: &panelv1.EgressParams{Url: "ftp://sub.example.com/" + fakeSubToken}}, connect.CodeInvalidArgument, "url"},
 		{"xray-subscription with a selection that does not exist", &panelv1.CreateEgressRequest{Kind: "xray-subscription", Params: &panelv1.EgressParams{Url: fakeSubURL, Select: "best"}}, connect.CodeInvalidArgument, "select"},
-		{"psiphon without a country", &panelv1.CreateEgressRequest{Kind: "psiphon"}, connect.CodeInvalidArgument, "country"},
 		{"psiphon out of a country that Psiphon does not serve", &panelv1.CreateEgressRequest{Kind: "psiphon", Params: &panelv1.EgressParams{Country: "ZZ"}}, connect.CodeInvalidArgument, "country"},
 		{"psiphon with one partner id", &panelv1.CreateEgressRequest{Kind: "psiphon", Params: &panelv1.EgressParams{Country: "DE", SponsorId: "0123456789ABCDEF"}}, connect.CodeInvalidArgument, "sponsor_id"},
 		{"psiphon with a partner id that is not hex", &panelv1.CreateEgressRequest{Kind: "psiphon", Params: &panelv1.EgressParams{Country: "DE", PropagationChannelId: "0123456789ABCDEZ", SponsorId: "0123456789ABCDEF"}}, connect.CodeInvalidArgument, "propagation_channel_id"},

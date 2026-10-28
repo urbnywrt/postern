@@ -95,8 +95,11 @@ export function egressSummary(t: TFunction, egress: Egress): string {
       return egress.masked;
     case "xray-subscription":
       return `${egress.masked} · ${selectLabel(t, p?.select ?? "")}`;
-    case "psiphon":
-      return p?.country ?? "";
+    case "psiphon": {
+      // No country is any country.
+      const country = p?.country ?? "";
+      return country === "" ? t("egress.countryAny") : country;
+    }
     default:
       return "";
   }

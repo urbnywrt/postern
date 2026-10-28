@@ -576,9 +576,6 @@ func TestValidateRules(t *testing.T) {
 		{name: "warp params not an object", want: "params", mutate: func(st *nodev1.NodeState) {
 			kindParams(st, nodev1.EgressKind_EGRESS_KIND_WARP, `[1]`)
 		}},
-		{name: "psiphon without a country", want: "country", mutate: func(st *nodev1.NodeState) {
-			kindParams(st, nodev1.EgressKind_EGRESS_KIND_PSIPHON, `{}`)
-		}},
 		{name: "psiphon country Psiphon does not serve", want: "country", mutate: func(st *nodev1.NodeState) {
 			kindParams(st, nodev1.EgressKind_EGRESS_KIND_PSIPHON, `{"country":"XX"}`)
 		}},
@@ -879,6 +876,7 @@ func TestValidateReportsAllProblems(t *testing.T) {
 	st.Listeners[1].Port = 0
 	st.Proxies[0].Secret = "short"
 	st.Egresses[3].Kind = nodev1.EgressKind_EGRESS_KIND_PSIPHON
+	st.Egresses[3].ParamsJson = `{"country":"XX"}` // no country is any country, and fine
 	err := Validate(st, telemtOnly)
 	var verr *ValidationError
 	if !errors.As(err, &verr) {

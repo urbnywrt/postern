@@ -283,6 +283,7 @@ var capabilities = []string{
 	"edge-roll-nonce",     // NodeSettings.edge_roll_nonce rolls the edge (slice 6)
 	"edge-version",        // edge_version is the running edge's (Ruling 38)
 	"egress-interface",    // DIRECT egresses through an interface of the node (Ruling S2-19)
+	"egress-psiphon-any",  // PSIPHON egresses without a country: Psiphon picks the server (v1.0.1)
 	"egress-psiphon-core", // PSIPHON egresses on Psiphon's own client (not "egress-psiphon": warp-plus)
 	"egress-warp",         // WARP egresses on Xray with a device of the node's
 	"egress-xray",         // XRAY_URI and XRAY_SUBSCRIPTION egresses

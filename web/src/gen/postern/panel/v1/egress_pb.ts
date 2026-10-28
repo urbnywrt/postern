@@ -24,7 +24,7 @@ export const file_postern_panel_v1_egress: GenFile = /*@__PURE__*/
  *   xray-subscription  url, select ("all", also what empty means; "first";
  *                      "name:<text>")
  *   warp               none
- *   psiphon            country (two letters)
+ *   psiphon            country (two letters, or empty: any country)
  *
  * password, uri and url are secrets: they are in requests only, and are empty
  * in every response.
@@ -97,7 +97,9 @@ export type EgressParams = Message<"postern.panel.v1.EgressParams"> & {
 
   /**
    * country is the exit country of a psiphon egress, two letters, one of those
-   * that Postern offers for Psiphon.
+   * that Postern offers for Psiphon, or empty: any country, Psiphon picks the
+   * server (the default; a country may have no Psiphon server at the moment).
+   * A node needs the capability egress-psiphon-any for an empty one.
    *
    * @generated from field: string country = 9;
    */
@@ -1187,7 +1189,7 @@ export const SetNodeDefaultChainResponseSchema: GenMessage<SetNodeDefaultChainRe
  *     subscription every 6 hours, and at once when RefreshSubscription asks;
  *   - warp: through a WARP device of Cloudflare that the node registers for
  *     itself, which Xray runs on the node;
- *   - psiphon: through Psiphon, out of a country (country), which Psiphon's
+ *   - psiphon: through Psiphon, out of a country (country) or of any, which Psiphon's
  *     own client (psiphon-tunnel-core, which Postern builds) runs on the node,
  *     with the partner ids of the operator when they are set
  *     (propagation_channel_id, sponsor_id). It is experimental.

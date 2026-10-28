@@ -580,6 +580,9 @@ type GetInfoResponse struct {
 	//   "egress-interface" egresses of kind DIRECT through an interface of the
 	//                     node (params_json "interface"); one from an address
 	//                     of the node only is in the baseline;
+	//   "egress-psiphon-any" egresses of kind PSIPHON without a country
+	//                     (params_json "country" ""): any country, Psiphon
+	//                     picks the server; an older node refuses them;
 	//   "egress-psiphon-core" egresses of kind PSIPHON on Psiphon's own client
 	//                     (psiphon-tunnel-core; "egress-psiphon" was warp-plus,
 	//                     which the panel no longer counts);

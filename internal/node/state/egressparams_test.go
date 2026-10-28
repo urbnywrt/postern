@@ -37,6 +37,8 @@ func TestValidateAcceptsTheProviderEgresses(t *testing.T) {
 		{nodev1.EgressKind_EGRESS_KIND_WARP, `{}`},
 		{nodev1.EgressKind_EGRESS_KIND_PSIPHON, `{"country":"DE"}`},
 		{nodev1.EgressKind_EGRESS_KIND_PSIPHON, `{"country":"nl"}`},
+		{nodev1.EgressKind_EGRESS_KIND_PSIPHON, `{"country":""}`}, // any country
+		{nodev1.EgressKind_EGRESS_KIND_PSIPHON, `{}`},
 	} {
 		st := validState()
 		kindParams(st, tc.kind, tc.params)
@@ -74,7 +76,8 @@ func TestParseProviderParams(t *testing.T) {
 		t.Error("ParseSubscriptionParams took a name of 300 bytes")
 	}
 
-	for params, want := range map[string]string{`{"country":"de"}`: "DE", `{"country":" SG "}`: "SG"} {
+	// No country is any country.
+	for params, want := range map[string]string{`{"country":"de"}`: "DE", `{"country":" SG "}`: "SG", `{}`: "", `{"country":""}`: "", `{"country":" "}`: ""} {
 		if p, err := ParsePsiphonParams(params); err != nil || p.Country != want {
 			t.Errorf("ParsePsiphonParams(%s) = %+v, %v; want %s", params, p, err, want)
 		}
@@ -85,6 +88,8 @@ func TestParseProviderParams(t *testing.T) {
 		t.Errorf("ParsePsiphonParams with partner ids = %+v, %v", p, err)
 	}
 	for _, bad := range []string{
+		`{"country":"ZZ"}`,
+		`{"country":"DEU"}`,
 		`{"country":"DE","propagation_channel_id":"0123456789ABCDEF"}`,
 		`{"country":"DE","sponsor_id":"0123456789ABCDEF"}`,
 		`{"country":"DE","propagation_channel_id":"0123456789ABCDE","sponsor_id":"0123456789ABCDEF"}`,

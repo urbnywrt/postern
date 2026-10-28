@@ -179,7 +179,8 @@ type config struct {
 }
 
 // Render checks the instance (a PSIPHON egress with one member, which has
-// neither a server nor a WARP account, a country of Countries, and partner
+// neither a server nor a WARP account, a country of Countries or none (any
+// country: EgressRegion "", and Psiphon picks the server), and partner
 // ids that are both empty or both valid) and returns psiphon.json: the SOCKS5
 // port of the member on the loopback ("lo") only, no HTTP proxy, the country,
 // the partner ids (DefaultPartnerID when none are set), the public remote
@@ -232,7 +233,7 @@ func check(in providers.Instance) error {
 	if m := in.Members[0]; m.Server != nil || m.WARP != nil {
 		return fmt.Errorf("psiphon: member %s of a PSIPHON egress has a server or a WARP account", m.Key)
 	}
-	if !slices.Contains(countries, strings.ToUpper(in.Country)) {
+	if in.Country != "" && !slices.Contains(countries, strings.ToUpper(in.Country)) {
 		return errors.New("psiphon: the country is not one Psiphon can exit in")
 	}
 	switch {

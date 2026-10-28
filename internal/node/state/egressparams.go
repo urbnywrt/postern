@@ -161,14 +161,15 @@ func ParseWARPParams(raw string) error {
 // with "propagation_channel_id" and "sponsor_id" for an operator who has
 // Psiphon partner ids.
 type PsiphonParams struct {
-	Country string // two upper-case letters, one of psiphoncore.Countries
+	Country string // two upper-case letters, one of psiphoncore.Countries, or "": any country
 	// PropagationChannelID and SponsorID are both "" (the client's defaults,
 	// psiphoncore.DefaultPartnerID) or both 16 hex digits, in upper case.
 	PropagationChannelID, SponsorID string
 }
 
 // ParsePsiphonParams reads the params_json of a PSIPHON egress: an exit country
-// that Psiphon serves, in any letter case, and the partner ids, both or
+// that Psiphon serves, in any letter case, or none (any country: an agent of
+// v1.0.0 refused that), and the partner ids, both or
 // neither, each 16 hex digits in any letter case.
 func ParsePsiphonParams(raw string) (PsiphonParams, error) {
 	var p struct {
@@ -182,7 +183,7 @@ func ParsePsiphonParams(raw string) (PsiphonParams, error) {
 	c := strings.ToUpper(strings.TrimSpace(p.Country))
 	switch {
 	case c == "":
-		return PsiphonParams{}, errors.New("params_json has no country")
+		// Any country: Psiphon picks the server (capability egress-psiphon-any).
 	case !slices.Contains(psiphoncore.Countries(), c):
 		return PsiphonParams{}, fmt.Errorf("country %.8q is not one Psiphon can exit in (%s)", c, strings.Join(psiphoncore.Countries(), ", "))
 	}

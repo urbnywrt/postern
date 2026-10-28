@@ -222,13 +222,16 @@ func (nd *nodeData) addEgresses(st *nodev1.NodeState) error {
 // address of the node, but not through an interface of it: Ruling S2-19),
 // SOCKS5 and HTTP egresses.
 const (
-	CapEgressXray      = "egress-xray"
-	CapEgressWARP      = "egress-warp"
-	CapEgressPsiphon   = "egress-psiphon-core" // on Psiphon's own client; "egress-psiphon" was warp-plus
-	CapEgressInterface = "egress-interface"
-	CapDNSForwarder    = "dns-forwarder"
-	CapMERouting       = "me-routing"
-	CapEngineMtg       = "engine-mtg"
+	CapEgressXray    = "egress-xray"
+	CapEgressWARP    = "egress-warp"
+	CapEgressPsiphon = "egress-psiphon-core" // on Psiphon's own client; "egress-psiphon" was warp-plus
+	// CapEgressPsiphonAny is a PSIPHON egress without a country (any country),
+	// which an agent of v1.0.0 refuses, with the whole state.
+	CapEgressPsiphonAny = "egress-psiphon-any"
+	CapEgressInterface  = "egress-interface"
+	CapDNSForwarder     = "dns-forwarder"
+	CapMERouting        = "me-routing"
+	CapEngineMtg        = "engine-mtg"
 )
 
 // features returns what a state asks of its node beyond the baseline, as the
@@ -244,6 +247,9 @@ func features(st *nodev1.NodeState) map[string]string {
 			out[CapEgressWARP] = "WARP egresses"
 		case nodev1.EgressKind_EGRESS_KIND_PSIPHON:
 			out[CapEgressPsiphon] = "Psiphon egresses"
+			if p, err := state.ParsePsiphonParams(e.GetParamsJson()); err == nil && p.Country == "" {
+				out[CapEgressPsiphonAny] = "Psiphon egresses in any country"
+			}
 		case nodev1.EgressKind_EGRESS_KIND_DIRECT:
 			// A node of slice 1 refuses its whole state for a direct egress
 			// through an interface; one from an address, and the implicit

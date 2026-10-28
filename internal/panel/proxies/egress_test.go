@@ -296,6 +296,11 @@ func TestCapabilities(t *testing.T) {
 		st.Proxies[0].EgressScopeChains = map[string]string{scope: "default"}
 		return st
 	}
+	withPsiphon := func(params string) *nodev1.NodeState {
+		st := validState()
+		st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "x", Kind: nodev1.EgressKind_EGRESS_KIND_PSIPHON, ParamsJson: params})
+		return st
+	}
 	withDirect := func(params string) *nodev1.NodeState {
 		st := validState()
 		st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "x", Kind: nodev1.EgressKind_EGRESS_KIND_DIRECT, ParamsJson: params})
@@ -319,7 +324,10 @@ func TestCapabilities(t *testing.T) {
 		{"an xray-uri egress", withEgress(nodev1.EgressKind_EGRESS_KIND_XRAY_URI), []string{CapEgressXray}},
 		{"an xray-subscription egress", withEgress(nodev1.EgressKind_EGRESS_KIND_XRAY_SUBSCRIPTION), []string{CapEgressXray}},
 		{"a warp egress", withEgress(nodev1.EgressKind_EGRESS_KIND_WARP), []string{CapEgressWARP}},
-		{"a psiphon egress", withEgress(nodev1.EgressKind_EGRESS_KIND_PSIPHON), []string{CapEgressPsiphon}},
+		{"a psiphon egress", withPsiphon(`{"country":"DE"}`), []string{CapEgressPsiphon}},
+		// Any country: a node of v1.0.0 refuses a PSIPHON egress without one.
+		{"a psiphon egress in any country", withPsiphon(`{"country":""}`), []string{CapEgressPsiphonAny, CapEgressPsiphon}},
+		{"a psiphon egress of empty parameters", withPsiphon(`{}`), []string{CapEgressPsiphonAny, CapEgressPsiphon}},
 		{"dns mode doh", withDNS("doh"), []string{CapDNSForwarder}},
 		{"dns mode system", withDNS("system"), nil},
 		{"dns mode of the node's default", withDNS(""), nil},
@@ -375,7 +383,7 @@ func TestCapabilities(t *testing.T) {
 		want string
 	}{
 		{withEgress(nodev1.EgressKind_EGRESS_KIND_WARP), "upgrade node edge-1 to use WARP egresses (egress-warp)"},
-		{withEgress(nodev1.EgressKind_EGRESS_KIND_PSIPHON), "upgrade node edge-1 to use Psiphon egresses (egress-psiphon-core)"},
+		{withPsiphon(`{"country":"DE"}`), "upgrade node edge-1 to use Psiphon egresses (egress-psiphon-core)"},
 		{withDNS("doh"), "upgrade node edge-1 to use the DNS forwarder of the edge (dns-forwarder)"},
 		{withScope("me"), "upgrade node edge-1 to use a chain for the middle proxies (me-routing)"},
 		{withDirect(`{"interface":"wg0"}`), "upgrade node edge-1 to use egresses through an interface of the node (egress-interface)"},
@@ -387,13 +395,28 @@ func TestCapabilities(t *testing.T) {
 
 	// A release of Postern builds the Psiphon client for arm64 too: an arm64
 	// node that reports the capability takes a Psiphon egress.
-	psiphon := withEgress(nodev1.EgressKind_EGRESS_KIND_PSIPHON)
+	psiphon := withPsiphon(`{"country":"DE"}`)
 	node.HostInfo.Capabilities = []string{CapEgressPsiphon}
 	for _, arch := range []string{"amd64", "arm64"} {
 		node.Arch = arch
 		if err := checkCapabilities(node, base, psiphon); err != nil {
 			t.Errorf("checkCapabilities of a psiphon egress on an %s node: %v", arch, err)
 		}
+	}
+	// A node of v1.0.0 has egress-psiphon-core but not egress-psiphon-any: it
+	// is not sent a PSIPHON egress in any country, which it would refuse, and
+	// its egresses with a country go on as before.
+	anyCountry := withPsiphon(`{"country":""}`)
+	err = checkCapabilities(node, psiphon, anyCountry)
+	if err == nil || err.Error() != "upgrade node edge-1 to use Psiphon egresses in any country (egress-psiphon-any)" {
+		t.Errorf("checkCapabilities of a psiphon egress in any country on a node of v1.0.0 = %v", err)
+	}
+	if err := checkCapabilities(node, psiphon, psiphon); err != nil {
+		t.Errorf("checkCapabilities of a psiphon egress with a country on a node of v1.0.0 = %v", err)
+	}
+	node.HostInfo.Capabilities = []string{CapEgressPsiphonAny, CapEgressPsiphon}
+	if err := checkCapabilities(node, base, anyCountry); err != nil {
+		t.Errorf("checkCapabilities of a psiphon egress in any country on a node that has egress-psiphon-any = %v", err)
 	}
 }
 

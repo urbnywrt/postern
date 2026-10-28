@@ -12,6 +12,7 @@ const EGRESSES = [
   { id: "eg-sub", name: "Subscription", kind: "xray-subscription", masked: "https://sub.example.com", params: { select: "first" } },
   { id: "eg-psiphon", name: "Psiphon DE", kind: "psiphon", params: { country: "DE" } },
   { id: "eg-socks", name: "Office", kind: "socks5", nodeId: NODE.id, params: { addr: "198.51.100.9:1080", username: "user" } },
+  { id: "eg-psiphon-any", name: "Psiphon anywhere", kind: "psiphon", params: { country: "" } },
 ];
 const CHAINS = [{ id: "chain-main", name: "Main", memberIds: ["eg-sub", "eg-psiphon"], defaultOf: [NODE.id] }];
 
@@ -31,7 +32,10 @@ describe("Egress", () => {
     expect(within(egresses).getByText(`https://sub.example.com · ${t("egress.form.selectFirst")}`)).toBeInTheDocument();
     expect(within(egresses).getByText("user@198.51.100.9:1080")).toBeInTheDocument();
     expect(within(egresses).getByText(NODE.name)).toBeInTheDocument();
-    expect(within(egresses).getAllByText(t("egress.experimental"))).toHaveLength(1);
+    expect(within(egresses).getAllByText(t("egress.experimental"))).toHaveLength(2);
+    // A psiphon egress without a country goes out of any.
+    expect(within(egresses).getByText("DE")).toBeInTheDocument();
+    expect(within(egresses).getByText(t("egress.countryAny"))).toBeInTheDocument();
     // The chains that have each egress.
     expect(within(egresses).getAllByText("Main")).toHaveLength(2);
   });

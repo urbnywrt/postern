@@ -160,6 +160,29 @@ describe("EgressForm: the fields of each kind", () => {
     );
   });
 
+  it("makes a new psiphon egress in any country unless one is chosen", async () => {
+    const { panel, user } = open();
+    await user.type(field("egress.form.name"), "Psiphon");
+    await choose(user, "egress.form.kind", t("egress.kinds.psiphon"));
+    expect(field("egress.form.country")).toHaveValue(t("egress.form.countryAny"));
+    expect(screen.getByText(t("egress.form.countryHint"))).toBeInTheDocument();
+    await user.click(field("egress.form.country"));
+    // «Any country» is the first option.
+    const [first] = await screen.findAllByRole("option");
+    expect(first).toHaveTextContent(t("egress.form.countryAny"));
+    if (first !== undefined) {
+      await user.click(first);
+    }
+    await user.click(button("egress.form.create"));
+
+    await waitFor(() => {
+      expect(panel.rpc.createEgress).toHaveBeenCalledTimes(1);
+    });
+    expect(panel.rpc.createEgress.mock.calls[0]?.[0]).toEqual(
+      createRequest({ name: "Psiphon", kind: "psiphon", params: { country: "" } }),
+    );
+  });
+
   it("sends the partner ids of a psiphon egress, both or neither", async () => {
     const { panel, user } = open();
     await user.type(field("egress.form.name"), "Psiphon");

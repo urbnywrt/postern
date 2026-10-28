@@ -609,7 +609,7 @@ func TestGetInfo(t *testing.T) {
 		// sorted.
 		Capabilities: []string{
 			"artifact-direct", "artifact-trial", "diagnostics", "dns-forwarder", "edge-roll", "edge-roll-nonce", "edge-version", "egress-interface",
-			"egress-psiphon-core", "egress-warp", "egress-xray", "engine-mtg", "faketls", "last-error", "me-routing",
+			"egress-psiphon-any", "egress-psiphon-core", "egress-warp", "egress-xray", "engine-mtg", "faketls", "last-error", "me-routing",
 			"restart-nonce", "rollout-status", "stats-v2", "update-edge", "update-self", "web-diagnostics",
 		},
 		Binaries: &nodev1.NodeBinaries{}, // nothing installed in bin/

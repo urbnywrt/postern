@@ -504,6 +504,12 @@ func TestPanelRefusesExactlyWhatTheNodeRefuses(t *testing.T) {
 		{"a warp egress without parameters", func(st *nodev1.NodeState) {
 			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "w", Kind: nodev1.EgressKind_EGRESS_KIND_WARP})
 		}, ""},
+		{"a psiphon egress in any country", func(st *nodev1.NodeState) {
+			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "ps", Kind: nodev1.EgressKind_EGRESS_KIND_PSIPHON, ParamsJson: `{"country": ""}`})
+		}, ""},
+		{"a psiphon egress without a country", func(st *nodev1.NodeState) {
+			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "ps", Kind: nodev1.EgressKind_EGRESS_KIND_PSIPHON, ParamsJson: `{}`})
+		}, ""},
 		{"a psiphon egress, its country in any case", func(st *nodev1.NodeState) {
 			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "ps", Kind: nodev1.EgressKind_EGRESS_KIND_PSIPHON, ParamsJson: `{"country": "de"}`})
 		}, ""},
@@ -626,9 +632,6 @@ func TestPanelRefusesExactlyWhatTheNodeRefuses(t *testing.T) {
 		{"a warp egress with parameters that are not an object", func(st *nodev1.NodeState) {
 			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "w", Kind: nodev1.EgressKind_EGRESS_KIND_WARP, ParamsJson: `[1]`})
 		}, "params_json"},
-		{"a psiphon egress without a country", func(st *nodev1.NodeState) {
-			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "ps", Kind: nodev1.EgressKind_EGRESS_KIND_PSIPHON, ParamsJson: `{}`})
-		}, "country"},
 		{"a psiphon egress out of a country that Psiphon does not serve", func(st *nodev1.NodeState) {
 			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "ps", Kind: nodev1.EgressKind_EGRESS_KIND_PSIPHON, ParamsJson: `{"country": "ZZ"}`})
 		}, "country"},
