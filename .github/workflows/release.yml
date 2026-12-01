@@ -45,7 +45,9 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The Go tests with -race take 17 to 25 minutes on a runner, and the web ones
+    # some 4 more.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

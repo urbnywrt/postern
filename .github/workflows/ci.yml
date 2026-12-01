@@ -28,7 +28,8 @@ jobs:
   go:
     name: Go
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Vet, the tests with -race and the lint take 20 to 27 minutes on a runner.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
