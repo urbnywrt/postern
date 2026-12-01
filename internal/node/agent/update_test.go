@@ -65,7 +65,15 @@ func TestUpdateSelfRestartsTheAgent(t *testing.T) {
 	})
 	c := a.client()
 	data := selfupdatetest.Binary(t, runtime.GOARCH, "v0.6.0")
-	resp, err := updateSelf(c, signer.Meta(t, data, "v0.6.0", runtime.GOARCH), data)
+	meta := signer.Meta(t, data, "v0.6.0", runtime.GOARCH)
+	// At the start the agent collects its old binaries under the lock of
+	// UpdateSelf, and an UpdateSelf meanwhile is refused as unavailable. The
+	// panel tries again then (nodeupdate.transient), and so does the test.
+	resp, err := updateSelf(c, meta, data)
+	for deadline := time.Now().Add(20 * time.Second); connect.CodeOf(err) == connect.CodeUnavailable && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		resp, err = updateSelf(c, meta, data)
+	}
 	if err != nil {
 		t.Fatalf("UpdateSelf: %v", err)
 	}
