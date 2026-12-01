@@ -616,7 +616,7 @@ func (s *Service) MutateEgresses(ctx context.Context, plan EgressPlan) ([]string
 func (s *Service) mutateEgresses(ctx context.Context, plan EgressPlan, deferNode string, deferred *[]string) ([]string, error) {
 	nodeDataMu.Lock()
 	defer nodeDataMu.Unlock()
-	changed, write, err := s.planEgresses(ctx, plan, deferNode, deferred)
+	changed, _, write, err := s.planEgresses(ctx, plan, deferNode, deferred)
 	if err != nil || write == nil {
 		return nil, err
 	}
@@ -632,13 +632,15 @@ func (s *Service) mutateEgresses(ctx context.Context, plan EgressPlan, deferNode
 // FAILED_PRECONDITION "the data changed meanwhile"), commits, and tells h.After
 // of the generation of each node. Besides the nodes raised, it returns the
 // ids of their before-runs by node (none for a node whose Before gave "").
+// A node whose state the change changes only in its check chain (checkOnly)
+// is raised but runs no hooks: no traffic goes through what changed there.
 func (s *Service) MutateEgressesChange(ctx context.Context, change string, h ChangeHooks, plan EgressPlan) ([]string, map[string]string, error) {
 	if !h.set() || hooksOff(ctx) {
 		raised, err := s.MutateEgresses(ctx, plan)
 		return raised, nil, err
 	}
 	nodeDataMu.Lock()
-	first, write, err := s.planEgresses(ctx, plan, "", nil)
+	first, firstCheck, write, err := s.planEgresses(ctx, plan, "", nil)
 	nodeDataMu.Unlock()
 	if err != nil || write == nil {
 		return nil, nil, err
@@ -648,6 +650,9 @@ func (s *Service) MutateEgressesChange(ctx context.Context, change string, h Cha
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		for _, id := range first {
+			if firstCheck[id] {
+				continue
+			}
 			wg.Go(func() {
 				run := h.Before(ctx, id, "node", change)
 				mu.Lock()
@@ -658,7 +663,7 @@ func (s *Service) MutateEgressesChange(ctx context.Context, change string, h Cha
 		wg.Wait()
 	}
 	nodeDataMu.Lock()
-	changed, write, err := s.planEgresses(ctx, plan, "", nil)
+	changed, checkOnly, write, err := s.planEgresses(ctx, plan, "", nil)
 	if err != nil {
 		nodeDataMu.Unlock()
 		return nil, nil, changedMeanwhile(err)
@@ -674,6 +679,9 @@ func (s *Service) MutateEgressesChange(ctx context.Context, change string, h Cha
 	}
 	runs := make(map[string]string, len(raised))
 	for _, id := range raised {
+		if checkOnly[id] {
+			continue
+		}
 		if h.After != nil {
 			h.After(id, "node", change, befores[id], gens[id])
 		}
@@ -685,12 +693,13 @@ func (s *Service) MutateEgressesChange(ctx context.Context, change string, h Cha
 }
 
 // planEgresses reads the World, lets plan change it, and checks the state of
-// every node that the change changes. It returns those nodes and the write.
-// The caller holds the lock of the node data.
-func (s *Service) planEgresses(ctx context.Context, plan EgressPlan, deferNode string, deferred *[]string) ([]string, func(context.Context) error, error) {
+// every node that the change changes. It returns those nodes, those of them
+// that it changes only in the check chain (trafficPart is the same before and
+// after), and the write. The caller holds the lock of the node data.
+func (s *Service) planEgresses(ctx context.Context, plan EgressPlan, deferNode string, deferred *[]string) ([]string, map[string]bool, func(context.Context) error, error) {
 	w, err := loadWorld(ctx, s.db, s.key)
 	if err != nil {
-		return nil, nil, s.fail("could not read the data of the nodes", err)
+		return nil, nil, nil, s.fail("could not read the data of the nodes", err)
 	}
 	before := make([]built, len(w.nodes))
 	for i, nd := range w.nodes {
@@ -698,9 +707,10 @@ func (s *Service) planEgresses(ctx context.Context, plan EgressPlan, deferNode s
 	}
 	write, err := plan(w)
 	if err != nil || write == nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	var changed []string
+	checkOnly := map[string]bool{}
 	for i, nd := range w.nodes {
 		b := before[i]
 		after, err := assemble(nd, s.pool)
@@ -718,11 +728,35 @@ func (s *Service) planEgresses(ctx context.Context, plan EgressPlan, deferNode s
 			err = checkCapabilities(nd.node, b.st, after)
 		}
 		if err != nil {
-			return nil, nil, s.refusal(nd.node, err)
+			return nil, nil, nil, s.refusal(nd.node, err)
 		}
 		changed = append(changed, nd.node.ID)
+		if b.err == nil && proto.Equal(trafficPart(b.st), trafficPart(after)) {
+			checkOnly[nd.node.ID] = true
+		}
 	}
-	return changed, write, nil
+	return changed, checkOnly, write, nil
+}
+
+// trafficPart is a copy of st without its chains marked check_only and the
+// egresses that only they list: what carries traffic, or may.
+func trafficPart(st *nodev1.NodeState) *nodev1.NodeState {
+	out := proto.Clone(st).(*nodev1.NodeState)
+	listed, checked := map[string]bool{}, map[string]bool{}
+	out.Chains = slices.DeleteFunc(out.Chains, func(c *nodev1.EgressChain) bool {
+		for _, id := range c.GetMemberEgressIds() {
+			if c.GetCheckOnly() {
+				checked[id] = true
+			} else {
+				listed[id] = true
+			}
+		}
+		return c.GetCheckOnly()
+	})
+	out.Egresses = slices.DeleteFunc(out.Egresses, func(e *nodev1.Egress) bool {
+		return checked[e.GetId()] && !listed[e.GetId()]
+	})
+	return out
 }
 
 // commitEgresses writes a planned change, raises the desired generation of

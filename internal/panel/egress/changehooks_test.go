@@ -173,3 +173,41 @@ func TestEgressEditRefusedWhenTheDataChangedMeanwhile(t *testing.T) {
 		t.Errorf("afters %v", afters)
 	}
 }
+
+// An edit of an egress that only the check chain of a node lists raises the
+// node's generation, so that it checks the egress as it is now, and runs no
+// hooks on it: no traffic goes through the egress there. An edit of an egress
+// in its default chain still runs them.
+func TestAnEditOfACheckOnlyEgressRunsNoHooks(t *testing.T) {
+	e := newEnv(t)
+	h := &hookRecorder{}
+	e.svc.SetChangeHooks(h.hooks())
+	n := e.addNode("a", proxies.CapEgressCheckAll)
+	used := e.createEgress(&panelv1.CreateEgressRequest{Name: "u", Kind: "socks5", Params: &panelv1.EgressParams{Addr: "198.51.100.9:1080"}})
+	spare := e.createEgress(&panelv1.CreateEgressRequest{Name: "s", Kind: "socks5", Params: &panelv1.EgressParams{Addr: "198.51.100.11:1080"}})
+	chain := e.createChain(&panelv1.CreateChainRequest{Name: "c", MemberIds: []string{used.GetId()}})
+	e.setDefaultChain(n.ID, chain.GetId())
+	h.reset()
+
+	gen := e.generation(n.ID)
+	resp, err := e.egresses.UpdateEgress(e.ctx, connect.NewRequest(&panelv1.UpdateEgressRequest{Id: spare.GetId(),
+		Params: &panelv1.EgressParams{Addr: "198.51.100.12:1080"}}))
+	if err != nil {
+		t.Fatalf("UpdateEgress: %v", err)
+	}
+	if e.generation(n.ID) <= gen {
+		t.Error("the node that checks the egress was not raised")
+	}
+	if befores, afters := h.got(); len(befores)+len(afters) != 0 || len(resp.Msg.GetBeforeRunIds()) != 0 {
+		t.Errorf("an edit of a check-only egress ran hooks: %v, %v, %v", befores, afters, resp.Msg.GetBeforeRunIds())
+	}
+
+	h.reset()
+	if _, err := e.egresses.UpdateEgress(e.ctx, connect.NewRequest(&panelv1.UpdateEgressRequest{Id: used.GetId(),
+		Params: &panelv1.EgressParams{Addr: "198.51.100.10:1080"}})); err != nil {
+		t.Fatalf("UpdateEgress: %v", err)
+	}
+	if befores, afters := h.got(); len(befores) != 1 || len(afters) != 1 {
+		t.Errorf("an edit of the default chain's egress: befores %v, afters %v", befores, afters)
+	}
+}
