@@ -33,9 +33,9 @@ import (
 // proxy (its own, the node's default for one that names none, and its scope
 // chains) or the node's default chain, or that a chain marked check_only
 // takes: no traffic goes through such a chain, the edge only checks its
-// members, so that the panel sees the health of every egress. A member is a member of every chain that
-// lists the egress, in the order of the chain, and a subscription expands into
-// its servers in its own order.
+// members, so that the panel sees the health of every egress. A member is a
+// member of every chain that lists the egress, in the order of the chain, and
+// a subscription expands into its servers in its own order.
 //
 // An instance is made like an engine's (blue-green): a new generation gets new
 // ports, its files and its container, and once its ports answer the edge gets

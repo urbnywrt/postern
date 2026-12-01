@@ -796,7 +796,7 @@ func (p *pass) snapshots() (active map[string]map[string]uint32, ok bool) {
 			continue
 		}
 		if gen == p.edgeGen {
-			p.r.setEgressHealth(snap.GetHealth())
+			p.r.setEgressHealth(p.st, snap.GetHealth())
 		}
 		for _, pc := range snap.GetProxies() {
 			for backend, n := range pc.GetBackendActive() {

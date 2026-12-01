@@ -359,15 +359,22 @@ func chainMember(e *nodev1.Egress) *edgev1.ChainMember {
 	return nil
 }
 
-// edgeNeedsNetRaw reports whether a member of a chain of st, as the edge gets
-// it (chainMember), is tied to an interface (bind_device). The edge then needs
-// CAP_NET_RAW: SO_BINDTODEVICE takes it on a kernel older than 5.7.
+// edgeNeedsNetRaw reports whether a member of a chain of st that carries
+// traffic (usedChains), as the edge gets it (chainMember), is tied to an
+// interface (bind_device). The edge then needs CAP_NET_RAW: SO_BINDTODEVICE
+// takes it on a kernel older than 5.7. A member that only the check chain, or
+// a chain no proxy uses, lists does not count: a new edge for it would drain
+// the connections of the old one; on such a kernel it shows down.
 func edgeNeedsNetRaw(st *nodev1.NodeState) bool {
 	egresses := map[string]*nodev1.Egress{}
 	for _, e := range st.GetEgresses() {
 		egresses[e.GetId()] = e
 	}
+	used := usedChains(st)
 	for _, c := range st.GetChains() {
+		if !used[c.GetId()] {
+			continue
+		}
 		for _, id := range c.GetMemberEgressIds() {
 			if m := chainMember(egresses[id]); m.GetBindDevice() != "" {
 				return true

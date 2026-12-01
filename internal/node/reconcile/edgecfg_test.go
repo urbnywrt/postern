@@ -337,7 +337,14 @@ func TestEdgeNeedsNetRaw(t *testing.T) {
 		{"a source address only", &nodev1.NodeState{Egresses: []*nodev1.Egress{src}, Chains: []*nodev1.EgressChain{chain("src")}}, false},
 		{"parameters that do not parse", &nodev1.NodeState{Egresses: []*nodev1.Egress{bad}, Chains: []*nodev1.EgressChain{chain("bad")}}, false},
 		{"a member that does not exist", &nodev1.NodeState{Chains: []*nodev1.EgressChain{chain("wg")}}, false},
+		{"an interface that only the check chain lists", &nodev1.NodeState{Egresses: []*nodev1.Egress{sock, wg}, Chains: []*nodev1.EgressChain{
+			chain("sock"), {Id: "check", MemberEgressIds: []string{"sock", "wg"}, CheckOnly: true}}}, false},
+		{"an interface in a chain that no proxy uses", &nodev1.NodeState{Egresses: []*nodev1.Egress{sock, wg}, Chains: []*nodev1.EgressChain{
+			chain("sock"), {Id: "spare", MemberEgressIds: []string{"wg"}}}}, false},
 	} {
+		if tc.st != nil {
+			tc.st.Settings = &nodev1.NodeSettings{DefaultChainId: "c"}
+		}
 		if got := edgeNeedsNetRaw(tc.st); got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}

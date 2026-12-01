@@ -221,7 +221,7 @@ func (p *pass) observeEgress() error {
 		p.r.log().Warn("could not read the health of the egress members", "edge_generation", p.edgeGen, "err", err)
 		return nil
 	}
-	p.r.setEgressHealth(snap.GetHealth())
+	p.r.setEgressHealth(p.st, snap.GetHealth())
 	p.r.observeExits(p.st, snap.GetHealth())
 	for id := range p.r.natRolls {
 		if !p.r.natRolledRecently(id) {
@@ -246,13 +246,18 @@ const (
 // healthEvents reports what changed between two reports of the edge's health:
 // a member that went down or came back up, and a chain whose active member,
 // the first that is not down (the one the edge dials first), changed. The first
-// report of an agent process is the baseline and reports nothing.
-func (r *Reconciler) healthEvents(hs []*edgev1.MemberHealth) {
+// report of an agent process is the baseline and reports nothing. Only the
+// chains that carry traffic (traffic, see usedChains) count: the check chain
+// has no failover, and a member that only it lists has no events.
+func (r *Reconciler) healthEvents(hs []*edgev1.MemberHealth, traffic map[string]bool) {
 	status := map[string]string{}
 	chains := map[string][]string{} // member → its chains
 	active := map[string]string{}   // chain → its active member, "" for none
 	for _, h := range hs {
 		k, c := h.GetMemberKey(), h.GetChainId()
+		if !traffic[c] {
+			continue
+		}
 		status[k] = h.GetStatus()
 		chains[k] = append(chains[k], c)
 		if _, seen := active[c]; !seen {

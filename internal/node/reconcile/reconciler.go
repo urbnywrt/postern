@@ -979,8 +979,9 @@ func (r *Reconciler) keepEgressStatus(keep map[string]bool) {
 }
 
 // setEgressHealth takes the health of the members that the current edge
-// reports: for Status, and for the events of its changes.
-func (r *Reconciler) setEgressHealth(hs []*edgev1.MemberHealth) {
+// reports: for Status, and for the events of its changes, of the chains of st
+// that carry traffic only.
+func (r *Reconciler) setEgressHealth(st *nodev1.NodeState, hs []*edgev1.MemberHealth) {
 	out := make([]*nodev1.EgressMemberHealth, 0, len(hs))
 	for _, h := range hs {
 		out = append(out, &nodev1.EgressMemberHealth{
@@ -988,7 +989,7 @@ func (r *Reconciler) setEgressHealth(hs []*edgev1.MemberHealth) {
 			LatencyMs: h.GetLatencyMs(), ExitIp: h.GetExitIp(), CheckedUnix: h.GetCheckedUnix(),
 		})
 	}
-	r.healthEvents(hs)
+	r.healthEvents(hs, usedChains(st))
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.egress = out

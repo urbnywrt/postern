@@ -390,3 +390,28 @@ func TestAMissingNATAddressIsNotHeldBack(t *testing.T) {
 		}
 	})
 }
+
+// The check chain carries no traffic: a member that only it lists going down
+// tells nothing, and the chain has no failover; a member of the default chain
+// that is checked too keeps its events, once.
+func TestNoMemberEventsOfTheCheckChain(t *testing.T) {
+	h := newHarness(t)
+	e := h.fakeEdge(1)
+	st := h.natState(1)
+	st.Proxies[0].UseMiddleProxy = false
+	h.apply(st)
+
+	e.setHealth(health("default", "direct", "up", ""), health("check", "direct", "up", ""), health("check", "probe", "up", ""))
+	h.pass()
+	e.setHealth(health("default", "direct", "down", ""), health("check", "direct", "down", ""), health("check", "probe", "down", ""))
+	h.pass()
+	down := h.eventsOf("egress_member_down")
+	if len(down) != 1 || down[0].GetDetails()["member"] != "direct" || down[0].GetDetails()["chains"] != "default" {
+		t.Errorf("egress_member_down events = %v, want one of direct in default", down)
+	}
+	for _, fo := range h.eventsOf("egress_failover") {
+		if fo.GetDetails()["chain"] == "check" {
+			t.Errorf("a failover of the check chain: %v", fo)
+		}
+	}
+}
