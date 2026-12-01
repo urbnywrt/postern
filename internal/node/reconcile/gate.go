@@ -211,7 +211,7 @@ func proxySecretGet(ctx context.Context, socks, url string, tlsConf *tls.Config)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", fetchUserAgent)
+	req.Header.Set("User-Agent", telegramUserAgent)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fetchError(err)

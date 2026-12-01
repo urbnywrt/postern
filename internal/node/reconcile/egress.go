@@ -749,6 +749,7 @@ func (p *pass) egressBlueGreen(id string, pl *egressPlan, rec state.EgressRecord
 		ServingSince: p.r.now(), Draining: rec.Draining, LastGeneration: gen,
 		PreviousBinaryPath:  previousBinary(rec.PreviousBinaryPath, rec.BinaryPath, pl.binary),
 		SubscriptionFetched: rec.SubscriptionFetched, SubscriptionURL: rec.SubscriptionURL, SubscriptionNonce: rec.SubscriptionNonce,
+		SubscriptionUserAgent: rec.SubscriptionUserAgent,
 	}
 	for _, m := range pl.members {
 		next.Members = append(next.Members, state.EgressMember{Key: m.Key, Port: ports[m.Key]})

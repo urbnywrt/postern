@@ -137,7 +137,7 @@ func TestSubscriptionMembersKeepTheirPortsAcrossRefreshes(t *testing.T) {
 			t.Errorf("cache: %v, %v; want mode 0600", info, err)
 		}
 	}
-	if srv.agent != "Mozilla/5.0" {
+	if srv.agent != "postern-node/dev" { // the default, of an agent without a version
 		t.Errorf("User-Agent = %q", srv.agent)
 	}
 	evs := h.eventsOf("subscription_refreshed")
@@ -653,5 +653,188 @@ func TestSubscriptionMembersAreCappedAfterTheInvalidOnes(t *testing.T) {
 	}
 	if evs := h.eventsOf("egress_member_invalid"); len(evs) != 3 {
 		t.Errorf("egress_member_invalid events = %d, want 3", len(evs))
+	}
+}
+
+// subEgressUA is the egress "sub" of the subscription at url that names ua as
+// the User-Agent of its fetches ("" names none), with a refresh nonce.
+func subEgressUA(url, ua string, nonce uint64) *nodev1.Egress {
+	e := subEgress("sub", url, "all")
+	if ua != "" {
+		e.ParamsJson = `{"url":` + jsonString(url) + `,"user_agent":` + jsonString(ua) + `}`
+	}
+	e.RefreshNonce = nonce
+	return e
+}
+
+// agentSeen is the User-Agent of the last request of s.
+func (s *subServer) agentSeen() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.agent
+}
+
+// Without a User-Agent of its own, a subscription is fetched as the agent:
+// postern-node and its version.
+func TestSubscriptionUserAgentDefault(t *testing.T) {
+	h := newHarness(t)
+	h.r.Version = "v0.5.0"
+	srv, hostport := newSubServer(t, lines(vless("a.example.com", 443, "A")))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "", 0)))
+	h.pass()
+	if srv.hitCount() != 1 || srv.agentSeen() != "postern-node/v0.5.0" {
+		t.Errorf("fetched %d times, User-Agent %q; want postern-node/v0.5.0", srv.hitCount(), srv.agentSeen())
+	}
+	if rec := h.runtime().Egresses["sub"]; rec.SubscriptionUserAgent != "postern-node/v0.5.0" {
+		t.Errorf("recorded User-Agent = %q", rec.SubscriptionUserAgent)
+	}
+}
+
+// The User-Agent of the params is the one the server sees.
+func TestSubscriptionUserAgentFromParams(t *testing.T) {
+	h := newHarness(t)
+	srv, hostport := newSubServer(t, lines(vless("a.example.com", 443, "A")))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "v2rayA/2.2", 0)))
+	h.pass()
+	if srv.agentSeen() != "v2rayA/2.2" {
+		t.Errorf("User-Agent = %q, want v2rayA/2.2", srv.agentSeen())
+	}
+}
+
+// Another User-Agent is fetched at once, as another nonce is: within six
+// hours and with the same nonce. The same one again is not fetched.
+func TestSubscriptionRefetchedForAnotherUserAgent(t *testing.T) {
+	h := newHarness(t)
+	srv, hostport := newSubServer(t, lines(vless("a.example.com", 443, "A")))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "a", 3)))
+	h.pass()
+	h.clock.Advance(time.Minute)
+	h.apply(h.providerState(2, subEgressUA(subURL(hostport), "b", 3)))
+	h.pass()
+	if srv.hitCount() != 2 || srv.agentSeen() != "b" {
+		t.Fatalf("fetched %d times, last as %q; want 2, as b", srv.hitCount(), srv.agentSeen())
+	}
+	if rec := h.runtime().Egresses["sub"]; rec.SubscriptionUserAgent != "b" || rec.SubscriptionNonce != 3 {
+		t.Errorf("record = %+v, want User-Agent b, nonce 3", rec)
+	}
+	h.apply(h.providerState(3, subEgressUA(subURL(hostport), "b", 3)))
+	h.pass()
+	h.pass()
+	if srv.hitCount() != 2 {
+		t.Errorf("the same User-Agent: fetched %d times, want still 2", srv.hitCount())
+	}
+}
+
+// A fetch with another User-Agent that fails keeps the servers fetched before.
+func TestSubscriptionKeptWhenAnotherUserAgentFails(t *testing.T) {
+	h := newHarness(t)
+	a := vless("a.example.com", 443, "A")
+	srv, hostport := newSubServer(t, lines(a))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "a", 0)))
+	h.pass()
+	cache := filepath.Join(h.paths.EgressDir("sub"), "subscription.txt")
+	before, err := os.ReadFile(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv.set("", http.StatusBadGateway)
+	h.apply(h.providerState(2, subEgressUA(subURL(hostport), "b", 0)))
+	h.pass()
+	if srv.hitCount() != 2 {
+		t.Fatalf("fetched %d times, want 2", srv.hitCount())
+	}
+	if after, err := os.ReadFile(cache); err != nil || string(after) != string(before) {
+		t.Errorf("cache = %q, %v; want the body fetched before", after, err)
+	}
+	if got := memberKeys(h, "sub"); !slices.Equal(got, []string{keyOf(t, a)}) {
+		t.Errorf("members = %v, want those of the cache", got)
+	}
+	if rec := h.runtime().Egresses["sub"]; rec.Generation != 1 || rec.SubscriptionUserAgent != "a" {
+		t.Errorf("record = %+v, want generation 1, User-Agent a still", rec)
+	}
+	evs := h.eventsOf("subscription_failed")
+	if len(evs) != 1 || !strings.Contains(evs[0].GetMessage(), "the servers fetched before stay") {
+		t.Errorf("subscription_failed events = %v", evs)
+	}
+	h.pass()
+	if srv.hitCount() != 2 {
+		t.Errorf("tried again before the retry delay: %d fetches", srv.hitCount())
+	}
+
+	// Yet another User-Agent is tried at once, within the retry delay of b.
+	srv.set(lines(a), 0)
+	h.apply(h.providerState(3, subEgressUA(subURL(hostport), "c", 0)))
+	h.pass()
+	if srv.hitCount() != 3 || srv.agentSeen() != "c" {
+		t.Errorf("fetched %d times, last as %q; want 3, as c", srv.hitCount(), srv.agentSeen())
+	}
+}
+
+// A record from before the User-Agent was recorded is fetched again at once,
+// with the default.
+func TestSubscriptionRecordWithoutUserAgentIsFetchedAgain(t *testing.T) {
+	h := newHarness(t)
+	srv, hostport := newSubServer(t, lines(vless("a.example.com", 443, "A")))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "", 5)))
+	h.pass()
+	rt := h.runtime()
+	rec := rt.Egresses["sub"]
+	if rec.SubscriptionURL == "" || rec.SubscriptionNonce != 5 {
+		t.Fatalf("record = %+v", rec)
+	}
+	rec.SubscriptionUserAgent = ""
+	rec.SubscriptionFetched = h.clock.Now().Add(-time.Minute)
+	rt.Egresses["sub"] = rec
+	if err := h.store.SaveRuntime(rt); err != nil {
+		t.Fatal(err)
+	}
+	h.pass()
+	if srv.hitCount() != 2 || srv.agentSeen() != "postern-node/dev" {
+		t.Errorf("fetched %d times, last as %q; want 2, as postern-node/dev", srv.hitCount(), srv.agentSeen())
+	}
+	if rec := h.runtime().Egresses["sub"]; rec.SubscriptionUserAgent != "postern-node/dev" {
+		t.Errorf("recorded User-Agent = %q", rec.SubscriptionUserAgent)
+	}
+}
+
+// A fetch for a new User-Agent that brings the same servers keeps the
+// instance: no new generation starts.
+func TestUserAgentChangeKeepsTheInstance(t *testing.T) {
+	h := newHarness(t)
+	srv, hostport := newSubServer(t, lines(vless("a.example.com", 443, "A"), vless("b.example.com", 443, "B")))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "", 0)))
+	h.pass()
+	rec := h.runtime().Egresses["sub"]
+	if rec.Generation != 1 || rec.ServingSince.IsZero() {
+		t.Fatalf("record = %+v, want generation 1 serving", rec)
+	}
+	starting := len(h.eventsOf("egress_starting"))
+
+	h.apply(h.providerState(2, subEgressUA(subURL(hostport), "v2rayA/2.2", 0)))
+	h.pass()
+	h.pass()
+	if srv.hitCount() != 2 || srv.agentSeen() != "v2rayA/2.2" {
+		t.Fatalf("fetched %d times, last as %q", srv.hitCount(), srv.agentSeen())
+	}
+	rec2 := h.runtime().Egresses["sub"]
+	if rec2.Generation != 1 || rec2.Hash != rec.Hash || rec2.SubscriptionUserAgent != "v2rayA/2.2" {
+		t.Errorf("record = %+v, want generation 1 still, User-Agent v2rayA/2.2", rec2)
+	}
+	if n := len(h.eventsOf("egress_starting")); n != starting {
+		t.Errorf("egress_starting events = %d, want %d", n, starting)
+	}
+}
+
+// The middle-proxy lists, from Telegram, are still fetched as Mozilla/5.0.
+func TestMEAddrsKeepMozilla(t *testing.T) {
+	h := newHarness(t)
+	h.r.Version = "v0.5.0"
+	s4, s6, sources := meServers(t, proxyConfigV4, proxyConfigV6)
+	h.r.MEConfigURLs = sources
+	h.apply(h.baseState(1))
+	h.pass()
+	if s4.agentSeen() != "Mozilla/5.0" || s6.agentSeen() != "Mozilla/5.0" {
+		t.Errorf("User-Agents = %q, %q; want Mozilla/5.0", s4.agentSeen(), s6.agentSeen())
 	}
 }

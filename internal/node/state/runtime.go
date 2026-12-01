@@ -176,10 +176,13 @@ type EgressRecord struct {
 	// egress was fetched last, SubscriptionURL the SHA-256 of the URL it was
 	// fetched from (the URL may hold a token), in hex, and SubscriptionNonce
 	// the refresh nonce of the egress then (Egress.refresh_nonce, Ruling
-	// S2-17): another URL, or another nonce, is fetched at once.
-	SubscriptionFetched time.Time `json:"subscription_fetched,omitzero"`
-	SubscriptionURL     string    `json:"subscription_url,omitempty"`
-	SubscriptionNonce   uint64    `json:"subscription_nonce,omitempty"`
+	// S2-17), and SubscriptionUserAgent the User-Agent the fetch sent: another
+	// URL, another nonce or another User-Agent is fetched at once (a record
+	// without a User-Agent as well).
+	SubscriptionFetched   time.Time `json:"subscription_fetched,omitzero"`
+	SubscriptionURL       string    `json:"subscription_url,omitempty"`
+	SubscriptionNonce     uint64    `json:"subscription_nonce,omitempty"`
+	SubscriptionUserAgent string    `json:"subscription_user_agent,omitempty"`
 
 	// WARPDeletion is how the deletion of the WARP device of an egress that is
 	// no longer desired goes while it fails; nil before its first failure. The

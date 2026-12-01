@@ -125,3 +125,36 @@ func TestSelectMatches(t *testing.T) {
 		}
 	}
 }
+
+// The User-Agent of a subscription fetch: trimmed, at most 256 bytes of
+// printable ASCII; none is the default. No error quotes it.
+func TestParseSubscriptionParamsUserAgent(t *testing.T) {
+	const u = `{"url":"https://sub.example.com/s"`
+	p, err := ParseSubscriptionParams(u + `,"user_agent":"  v2rayA/2.2  "}`)
+	if err != nil || p.UserAgent != "v2rayA/2.2" {
+		t.Errorf("user_agent = %q, %v; want v2rayA/2.2", p.UserAgent, err)
+	}
+	if p, err := ParseSubscriptionParams(u + `}`); err != nil || p.UserAgent != "" {
+		t.Errorf("no user_agent = %q, %v; want none", p.UserAgent, err)
+	}
+	if p, err := ParseSubscriptionParams(u + `,"user_agent":"` + strings.Repeat("a", 256) + `"}`); err != nil || len(p.UserAgent) != 256 {
+		t.Errorf("256 bytes: %d, %v; want accepted", len(p.UserAgent), err)
+	}
+	for name, ua := range map[string]string{
+		"257 bytes": strings.Repeat("a", 257),
+		"a tab":     `bad\tua`,
+		"non-ASCII": "ünicode",
+		"DEL":       `bad\u007fua`,
+	} {
+		_, err := ParseSubscriptionParams(u + `,"user_agent":"` + ua + `"}`)
+		if err == nil || !strings.Contains(err.Error(), "user_agent") {
+			t.Errorf("%s: err = %v, want one about user_agent", name, err)
+			continue
+		}
+		for _, leak := range []string{"bad", "nicode", "aaaa", "sub.example.com"} {
+			if strings.Contains(err.Error(), leak) {
+				t.Errorf("%s: the error %q quotes the params", name, err)
+			}
+		}
+	}
+}

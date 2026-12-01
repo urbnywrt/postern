@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,8 +59,10 @@ const (
 	// fetchMembers is how many members of the default chain a fetch tries at
 	// the most, after the direct route.
 	fetchMembers = 3
-	// fetchUserAgent is what the agent's fetches say they are.
-	fetchUserAgent = "Mozilla/5.0"
+	// telegramUserAgent is what the agent's fetches from Telegram say they
+	// are: the middle-proxy lists and getProxySecret. A subscription is
+	// fetched as its egress says (subscriptionUserAgent).
+	telegramUserAgent = "Mozilla/5.0"
 	// maxRedirects bounds the redirects of a fetch.
 	maxRedirects = 5
 )
@@ -74,11 +77,19 @@ const (
 type dialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // subKey is what a failed fetch of a subscription is remembered by: the
-// egress, the hash of its URL and its refresh nonce. A corrected URL, or a new
-// request of the operator, is fetched at once.
+// egress, the hash of its URL, its refresh nonce and the User-Agent of the
+// fetch. A corrected URL, a new request of the operator, or another
+// User-Agent is fetched at once.
 type subKey struct {
 	id, url string
 	nonce   uint64
+	ua      string
+}
+
+// subscriptionUserAgent is the User-Agent a subscription is fetched with: that
+// of its params, else the agent's, as its downloads have it.
+func (r *Reconciler) subscriptionUserAgent(p state.SubscriptionParams) string {
+	return cmp.Or(p.UserAgent, "postern-node/"+cmp.Or(r.Version, "dev"))
 }
 
 // refreshLists fetches what is due of the lists the agent keeps: the
@@ -100,7 +111,7 @@ func (p *pass) refreshLists() error {
 		if err != nil {
 			continue // the state validates: cannot happen
 		}
-		key := subKey{id: id, url: urlHash(params.URL), nonce: e.GetRefreshNonce()}
+		key := subKey{id: id, url: urlHash(params.URL), nonce: e.GetRefreshNonce(), ua: p.r.subscriptionUserAgent(params)}
 		current[key] = true
 		if err := p.refreshSubscription(e, params, key); err != nil {
 			return err
@@ -126,8 +137,10 @@ func urlHash(u string) string {
 
 // refreshSubscription fetches the subscription of an egress when it is due: it
 // has none from its URL, the panel asked for a refresh (another refresh nonce
-// than the one of the last fetch), or the one it has is six hours old; not
-// while a failure of the same URL and nonce is recent. A subscription fetched
+// than the one of the last fetch), it is to be fetched with another User-Agent
+// than the last fetch was, or the one it has is six hours old; not while a
+// failure of the same URL, nonce and User-Agent is recent. A fetch that fails
+// keeps the subscription fetched before, whatever its User-Agent. A subscription fetched
 // is in the runtime record at once, whatever becomes of the pass. It returns
 // only the interruption of the pass.
 func (p *pass) refreshSubscription(e *nodev1.Egress, params state.SubscriptionParams, key subKey) error {
@@ -135,7 +148,7 @@ func (p *pass) refreshSubscription(e *nodev1.Egress, params state.SubscriptionPa
 	rec := p.rt.Egresses[id]
 	_, statErr := os.Stat(p.subscriptionPath(id))
 	cached := statErr == nil && rec.SubscriptionURL == key.url
-	if cached && rec.SubscriptionNonce == key.nonce && p.r.now().Sub(rec.SubscriptionFetched) < subscriptionEvery {
+	if cached && rec.SubscriptionNonce == key.nonce && rec.SubscriptionUserAgent == key.ua && p.r.now().Sub(rec.SubscriptionFetched) < subscriptionEvery {
 		return nil
 	}
 	if next, ok := p.r.subRetry[key]; ok && p.r.now().Before(next) {
@@ -154,7 +167,7 @@ func (p *pass) refreshSubscription(e *nodev1.Egress, params state.SubscriptionPa
 				map[string]string{"egress": id})
 		}
 	}
-	body, err := p.fetch(params.URL, maxSubscriptionBody)
+	body, err := p.fetch(params.URL, maxSubscriptionBody, key.ua)
 	if p.cutShort(err) {
 		return err
 	}
@@ -178,6 +191,7 @@ func (p *pass) refreshSubscription(e *nodev1.Egress, params state.SubscriptionPa
 	delete(p.r.subRetry, key)
 	p.r.clearProblem("sub:" + id)
 	rec.SubscriptionFetched, rec.SubscriptionURL, rec.SubscriptionNonce = p.r.now(), key.url, key.nonce
+	rec.SubscriptionUserAgent = key.ua
 	p.rt.Egresses[id] = rec
 	if err := p.saveRuntime(); err != nil {
 		// The pass saves the record again when it ends.
@@ -253,8 +267,9 @@ func (p *pass) cutShort(err error) bool {
 // up, in the order of the chain, three at the most; a route has 15 s and all
 // of them a minute. Before each route it takes a newer state (boundary), which
 // ends the fetch with errInterrupted. It returns a body of at most max bytes
-// of an answer 2xx. No error holds the URL, which may hold a token.
-func (p *pass) fetch(rawURL string, max int64) ([]byte, error) {
+// of an answer 2xx; each request says it is ua. No error holds the URL, which
+// may hold a token.
+func (p *pass) fetch(rawURL string, max int64, ua string) ([]byte, error) {
 	budget := orDefault(p.r.fetchBudget, defaultFetchBudget)
 	ctx, cancel := context.WithTimeout(p.ctx, budget)
 	defer cancel()
@@ -267,7 +282,7 @@ func (p *pass) fetch(rawURL string, max int64) ([]byte, error) {
 			errs = append(errs, fmt.Sprintf("%s: not tried, the fetch had its %v", rt.name, budget))
 			break
 		}
-		body, err := p.r.get(ctx, rt.dial, rawURL, max)
+		body, err := p.r.get(ctx, rt.dial, rawURL, max, ua)
 		if err == nil {
 			return body, nil
 		}
@@ -333,9 +348,9 @@ var errFetchURL = errors.New("a fetch follows http and https urls without creden
 
 // get makes one GET of rawURL through dial and returns the body of a 2xx
 // answer of at most max bytes, in 15 s at the most. The client takes no proxy
-// from the environment, follows a few redirects, and says it is Mozilla/5.0.
-// No error holds the URL.
-func (r *Reconciler) get(ctx context.Context, dial dialFunc, rawURL string, max int64) ([]byte, error) {
+// from the environment, follows a few redirects, and says it is ua. No error
+// holds the URL.
+func (r *Reconciler) get(ctx context.Context, dial dialFunc, rawURL string, max int64, ua string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	tr := &http.Transport{
@@ -359,7 +374,7 @@ func (r *Reconciler) get(ctx context.Context, dial dialFunc, rawURL string, max 
 	if err != nil {
 		return nil, errors.New("not a URL that can be fetched")
 	}
-	req.Header.Set("User-Agent", fetchUserAgent)
+	req.Header.Set("User-Agent", ua)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fetchError(err)

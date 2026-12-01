@@ -233,7 +233,7 @@ func (p *pass) refreshMEAddrs() error {
 // fetchME fetches a list and reads its addresses; one that reads as none is
 // an error.
 func (p *pass) fetchME(src string) ([]string, error) {
-	body, err := p.fetch(src, maxMEBody)
+	body, err := p.fetch(src, maxMEBody, telegramUserAgent)
 	if err != nil {
 		return nil, err
 	}

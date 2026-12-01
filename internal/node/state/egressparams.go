@@ -23,6 +23,8 @@ const (
 	maxSubscriptionURL = 2048
 	// maxSelectName bounds the text a "name:" selection looks for.
 	maxSelectName = 128
+	// maxUserAgent bounds the User-Agent of a subscription fetch.
+	maxUserAgent = 256
 )
 
 // XrayURIParams are the parameters of an XRAY_URI egress: {"uri": "<share
@@ -85,22 +87,30 @@ func (s Select) Matches(name string) bool {
 }
 
 // SubscriptionParams are the parameters of an XRAY_SUBSCRIPTION egress:
-// {"url": "https://...", "select": "all" | "first" | "name:<text>"}.
+// {"url": "https://...", "select": "all" | "first" | "name:<text>",
+// "user_agent": "<text>"}.
 type SubscriptionParams struct {
 	// URL is where the subscription is fetched, http or https. It may hold a
 	// credential (a token in its path or query).
 	URL    string
 	Select Select
+	// UserAgent is what the fetches of the subscription say they are; empty,
+	// the agent's default (postern-node and its version). Some providers
+	// answer only the clients they know.
+	UserAgent string
 }
 
 // ParseSubscriptionParams reads the params_json of an XRAY_SUBSCRIPTION egress:
 // an absolute http or https URL with a host, of at most 2048 bytes, without a
 // space or a control character, and a select of "" (all), "all", "first" or
-// "name:" followed by 1 to 128 bytes. Errors never quote the URL.
+// "name:" followed by 1 to 128 bytes, and a user_agent that, trimmed, is empty
+// or at most 256 bytes of printable ASCII (0x20 to 0x7E). Errors never quote
+// the URL nor the User-Agent.
 func ParseSubscriptionParams(raw string) (SubscriptionParams, error) {
 	var p struct {
-		URL    string `json:"url"`
-		Select string `json:"select"`
+		URL       string `json:"url"`
+		Select    string `json:"select"`
+		UserAgent string `json:"user_agent"`
 	}
 	if err := decodeParams(raw, &p); err != nil {
 		return SubscriptionParams{}, err
@@ -127,7 +137,14 @@ func ParseSubscriptionParams(raw string) (SubscriptionParams, error) {
 	if err != nil {
 		return SubscriptionParams{}, err
 	}
-	return SubscriptionParams{URL: rawURL, Select: sel}, nil
+	ua := strings.TrimSpace(p.UserAgent)
+	switch {
+	case len(ua) > maxUserAgent:
+		return SubscriptionParams{}, fmt.Errorf("user_agent: longer than %d bytes", maxUserAgent)
+	case strings.ContainsFunc(ua, func(r rune) bool { return r < 0x20 || r > 0x7e }):
+		return SubscriptionParams{}, errors.New("user_agent: has a byte that is not printable ASCII")
+	}
+	return SubscriptionParams{URL: rawURL, Select: sel, UserAgent: ua}, nil
 }
 
 func parseSelect(s string) (Select, error) {

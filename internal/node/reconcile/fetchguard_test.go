@@ -96,7 +96,7 @@ func TestSubscriptionFetchReachesPublicAddressesOnly(t *testing.T) {
 				raw = c.url
 			}
 			before := innerHits.Load()
-			body, err := h.r.get(context.Background(), h.r.directDialer(), raw, 1<<20)
+			body, err := h.r.get(context.Background(), h.r.directDialer(), raw, 1<<20, telegramUserAgent)
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("get = %q, %v; want an error with %q", body, err, c.want)
 			}
