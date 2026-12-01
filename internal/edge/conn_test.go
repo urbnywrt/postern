@@ -108,14 +108,15 @@ func TestRoutesBySNIWithProxyHeader(t *testing.T) {
 func TestTestListenerThatCannotBindIsLeftOut(t *testing.T) {
 	checkGoroutines(t)
 	be := newBackend(t, true, echoHandler)
-	// Something that is not an edge holds the port: no SO_REUSEPORT. It
-	// listens first, so that the kernel cannot hand it the port of the edge.
-	squatter, err := net.Listen("tcp4", "127.0.0.1:0")
+	// Something that is not an edge holds the port: no SO_REUSEPORT. The port
+	// is one that the kernel does not hand out by itself, so that no other
+	// socket takes it once the squatter has gone.
+	testPort := freePort(t)
+	squatter, err := net.Listen("tcp4", loopback(testPort).String())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = squatter.Close() }()
-	testPort := uint32(squatter.Addr().(*net.TCPAddr).Port)
 	port := freePort(t)
 
 	log, logs := captureLogger(slog.LevelInfo)

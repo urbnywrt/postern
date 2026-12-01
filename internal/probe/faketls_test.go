@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 const testSNI = "www.example.com"
@@ -988,14 +990,9 @@ func TestFakeTLSCanceled(t *testing.T) {
 }
 
 func TestFakeTLSConnectionRefused(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
+	addr := fmt.Sprintf("127.0.0.1:%d", porttest.Free(t, 1)[0])
 
-	err = FakeTLS(t.Context(), addr, testSNI, randomBytes(16), Options{Timeout: 5 * time.Second})
+	err := FakeTLS(t.Context(), addr, testSNI, randomBytes(16), Options{Timeout: 5 * time.Second})
 	if !errors.Is(err, syscall.ECONNREFUSED) {
 		t.Fatalf("FakeTLS: %v, want the connection refused", err)
 	}

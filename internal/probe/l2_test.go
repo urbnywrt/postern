@@ -17,6 +17,8 @@ import (
 	"testing"
 	"testing/iotest"
 	"time"
+
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // checkRequest checks what the server made of the client's request: the header
@@ -617,14 +619,9 @@ func TestL2Timeout(t *testing.T) {
 }
 
 func TestL2ConnectionRefused(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
+	addr := fmt.Sprintf("127.0.0.1:%d", porttest.Free(t, 1)[0])
 
-	err = L2(t.Context(), addr, testSNI, randomBytes(16), 2, Options{Timeout: 5 * time.Second})
+	err := L2(t.Context(), addr, testSNI, randomBytes(16), 2, Options{Timeout: 5 * time.Second})
 	if !errors.Is(err, syscall.ECONNREFUSED) {
 		t.Fatalf("L2: %v, want the connection refused", err)
 	}

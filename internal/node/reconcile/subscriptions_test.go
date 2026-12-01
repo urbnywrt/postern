@@ -23,6 +23,7 @@ import (
 
 	edgev1 "github.com/urbnywrt/postern/gen/go/postern/edge/v1"
 	nodev1 "github.com/urbnywrt/postern/gen/go/postern/node/v1"
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/providers"
 	"github.com/urbnywrt/postern/internal/socks5"
 )
@@ -537,16 +538,11 @@ func TestSubscriptionRefreshNonce(t *testing.T) {
 	}
 }
 
-// closedPort is a loopback port on which nothing listens.
+// closedPort is a loopback port on which nothing listens, and which the kernel
+// does not hand out by itself.
 func closedPort(t *testing.T) string {
 	t.Helper()
-	l, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, port, _ := net.SplitHostPort(l.Addr().String())
-	_ = l.Close()
-	return port
+	return strconv.Itoa(int(porttest.Free(t, 1)[0]))
 }
 
 // A fetch tries three members of the default chain at the most after the

@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/urbnywrt/postern/internal/panel/sshx/sshxtest"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // waitTimeout bounds every wait of these tests, so that a regression is a
@@ -276,12 +277,7 @@ func TestDialRefusesBadTargets(t *testing.T) {
 }
 
 func TestDialToAClosedPort(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
+	port := int(porttest.Free(t, 1)[0])
 	_, res, err := Dial(context.Background(), Target{Host: "127.0.0.1", Port: port, User: "root"}, Auth{})
 	if err == nil || errors.Is(err, ErrHostKeyUnconfirmed) || res != nil {
 		t.Errorf("Dial to a closed port = %+v, %v; want a connection error", res, err)

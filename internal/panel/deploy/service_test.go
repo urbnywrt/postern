@@ -34,6 +34,7 @@ import (
 	"github.com/urbnywrt/postern/internal/panel/sshx/sshxtest"
 	"github.com/urbnywrt/postern/internal/panel/store"
 	"github.com/urbnywrt/postern/internal/pki"
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/seal"
 )
 
@@ -543,13 +544,8 @@ func TestPreflightErrors(t *testing.T) {
 	wantCode(t, err, connect.CodeFailedPrecondition)
 
 	// A port where nothing listens.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closed := ln.Addr().(*net.TCPAddr).Port
-	_ = ln.Close()
-	_, err = e.preflight(&panelv1.PreflightRequest{Target: &panelv1.SshTarget{Host: "127.0.0.1", Port: uint32(closed), User: "root"}, Credentials: password()})
+	closed := porttest.Free(t, 1)[0]
+	_, err = e.preflight(&panelv1.PreflightRequest{Target: &panelv1.SshTarget{Host: "127.0.0.1", Port: closed, User: "root"}, Credentials: password()})
 	wantCode(t, err, connect.CodeUnavailable)
 
 	// An answer that is not the one of the script.

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	edgev1 "github.com/urbnywrt/postern/gen/go/postern/edge/v1"
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/proxyproto"
 	"github.com/urbnywrt/postern/internal/tlsx"
 )
@@ -167,43 +168,18 @@ func mustApply(t *testing.T, e *Edge, cfg *edgev1.EdgeConfig) {
 	}
 }
 
-// givenPorts are the ports that freePort has returned in this test binary.
-var givenPorts sync.Map
-
-// freePort returns a TCP port of 127.0.0.1 that was free a moment ago, and
-// never the same one twice: the listener that found it is closed at once, so
-// the kernel may hand the port out again, and a test that asks for two would
-// get one twice.
+// freePort returns a TCP port of 127.0.0.1 that nothing listens on now, never
+// the same one twice, and never one that the kernel hands out by itself.
 func freePort(t *testing.T) uint32 {
 	t.Helper()
-	for {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("finding a free port: %v", err)
-		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		if err := ln.Close(); err != nil {
-			t.Fatalf("finding a free port: %v", err)
-		}
-		if _, given := givenPorts.LoadOrStore(port, true); !given {
-			return uint32(port)
-		}
-	}
+	return porttest.Free(t, 1)[0]
 }
 
-// freeDualPort returns a TCP port that was free a moment ago on every address,
+// freeDualPort returns a TCP port that nothing listens on now on every address,
 // IPv4 and IPv6.
 func freeDualPort(t *testing.T) uint32 {
 	t.Helper()
-	ln, err := net.Listen("tcp", ":0") // a dual-stack socket
-	if err != nil {
-		t.Fatalf("finding a free port: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	if err := ln.Close(); err != nil {
-		t.Fatalf("finding a free port: %v", err)
-	}
-	return uint32(port)
+	return porttest.FreeDual(t)
 }
 
 func loopback(port uint32) netip.AddrPort {

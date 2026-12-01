@@ -17,6 +17,7 @@ import (
 
 	nodev1 "github.com/urbnywrt/postern/gen/go/postern/node/v1"
 	"github.com/urbnywrt/postern/internal/egressuri"
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/providers"
 	"github.com/urbnywrt/postern/internal/providers/warp"
 )
@@ -643,12 +644,7 @@ func TestReady(t *testing.T) {
 	}
 
 	// A port that does not answer is not ready, whatever the notices say.
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	in2.Members[0].Port = uint16(l.Addr().(*net.TCPAddr).Port)
-	_ = l.Close()
+	in2.Members[0].Port = uint16(porttest.Free(t, 1)[0])
 	if err := (Driver{}).Ready(t.Context(), in2); err == nil || !strings.Contains(err.Error(), "psiphon") {
 		t.Errorf("Ready = %v, want an error naming the member", err)
 	}

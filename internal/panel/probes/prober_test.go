@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/probe"
 )
 
@@ -108,12 +109,7 @@ func TestRealProbeAgainstFakes(t *testing.T) {
 	other, _ := hex.DecodeString(secretB)
 	addr := fakeTLSServer(t, secret)
 
-	closed, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	closedAddr := closed.Addr().String()
-	_ = closed.Close()
+	closedAddr := fmt.Sprintf("127.0.0.1:%d", porttest.Free(t, 1)[0])
 
 	for _, tc := range []struct {
 		name   string

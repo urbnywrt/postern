@@ -18,6 +18,7 @@ import (
 	"time"
 
 	edgev1 "github.com/urbnywrt/postern/gen/go/postern/edge/v1"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // No test in this package calls t.Parallel. TestNoGoroutineLeak counts the
@@ -426,27 +427,11 @@ func waitFor(t *testing.T, cond func() bool, format string, args ...any) {
 // Real sockets.
 // ---------------------------------------------------------------------------
 
-// givenPorts are the ports that freePort has returned in this test binary.
-var givenPorts sync.Map
-
-// freePort returns a loopback port that nothing listens on, and never the same
-// one twice: the listener that found it is closed at once, so the kernel may
-// hand the port out again, and a test that asks for two would get one twice.
+// freePort returns a loopback port that nothing listens on now, never the same
+// one twice, and never one that the kernel hands out by itself.
 func freePort(t *testing.T) uint32 {
 	t.Helper()
-	for {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := ln.Addr().(*net.TCPAddr).Port
-		if err := ln.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if _, given := givenPorts.LoadOrStore(port, true); !given {
-			return uint32(port)
-		}
-	}
+	return porttest.Free(t, 1)[0]
 }
 
 // closedAddr returns the address of a loopback port that refuses connections.

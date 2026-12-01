@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/urbnywrt/postern/internal/geoip"
 	"github.com/urbnywrt/postern/internal/geoip/geoiptest"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // The words that must not get out of a base URL.
@@ -35,15 +35,7 @@ func hostPort(t *testing.T, srvURL string) string {
 // closedHostPort is a loopback address that nothing listens on.
 func closedHostPort(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return addr
+	return fmt.Sprintf("127.0.0.1:%d", porttest.Free(t, 1)[0])
 }
 
 func TestCleanText(t *testing.T) {

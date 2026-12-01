@@ -23,6 +23,7 @@ import (
 	"github.com/urbnywrt/postern/gen/go/postern/edge/v1/edgev1connect"
 	"github.com/urbnywrt/postern/internal/edge"
 	"github.com/urbnywrt/postern/internal/edge/egress"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // The tests here run a real edge, router and SOCKS ports behind the control
@@ -99,24 +100,11 @@ func shortDir(t *testing.T) string {
 	return dir
 }
 
-// freePorts returns n different TCP ports of 127.0.0.1 that were free a moment
-// ago.
+// freePorts returns n different TCP ports of 127.0.0.1 that nothing listens on
+// now, and that the kernel does not hand out by itself.
 func freePorts(t *testing.T, n int) []uint32 {
 	t.Helper()
-	var lns []net.Listener
-	var ports []uint32
-	for range n {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("finding a free port: %v", err)
-		}
-		lns = append(lns, ln) // held, so that the next one is another port
-		ports = append(ports, uint32(ln.Addr().(*net.TCPAddr).Port))
-	}
-	for _, ln := range lns {
-		_ = ln.Close()
-	}
-	return ports
+	return porttest.Free(t, n)
 }
 
 func addr(port uint32) string { return fmt.Sprintf("127.0.0.1:%d", port) }

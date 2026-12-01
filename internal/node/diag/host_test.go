@@ -24,6 +24,7 @@ import (
 	"github.com/urbnywrt/postern/internal/dockerapi"
 	"github.com/urbnywrt/postern/internal/doh"
 	"github.com/urbnywrt/postern/internal/node/state"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // fakeEdge answers Health and Snapshot as the test sets them.
@@ -121,9 +122,7 @@ func TestClock(t *testing.T) {
 	}
 
 	// Too few answers: one, and a port nobody listens on.
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	dead := "https://" + ln.Addr().String() + "/dns-query"
-	_ = ln.Close()
+	dead := fmt.Sprintf("https://127.0.0.1:%d/dns-query", porttest.Free(t, 1)[0])
 	env := clockEnv(ok)
 	env.ClockURLs = append(env.ClockURLs, dead)
 	if r := one(t, checkClock(context.Background(), env)); r.Status != Skip {

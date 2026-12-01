@@ -24,6 +24,7 @@ import (
 	"github.com/urbnywrt/postern/internal/dockerapi"
 	"github.com/urbnywrt/postern/internal/engines"
 	"github.com/urbnywrt/postern/internal/engines/telemt/overrides"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // update rewrites the golden files in testdata:
@@ -1556,14 +1557,10 @@ func TestReadyDoesNotFollowRedirects(t *testing.T) {
 }
 
 func TestReadyConnectionRefused(t *testing.T) {
-	// A port that was just free: nothing listens there.
-	srv := httptest.NewServer(http.NotFoundHandler())
-	u, _ := url.Parse(srv.URL)
-	srv.Close()
-	port, _ := strconv.Atoi(u.Port())
-
+	// A port that nothing listens on, and that the kernel does not hand out by
+	// itself.
 	in := goldenInstance()
-	in.APIPort = uint16(port)
+	in.APIPort = uint16(porttest.Free(t, 1)[0])
 	err := New().Ready(t.Context(), in)
 	if err == nil {
 		t.Fatal("Ready = nil with nothing listening")

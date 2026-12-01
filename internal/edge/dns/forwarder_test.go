@@ -27,6 +27,7 @@ import (
 
 	edgev1 "github.com/urbnywrt/postern/gen/go/postern/edge/v1"
 	"github.com/urbnywrt/postern/internal/doh"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // No test here calls t.Parallel: TestCloseEndsEveryGoroutine counts the
@@ -1479,11 +1480,13 @@ func TestApplyStartsAndStopsTheForwarder(t *testing.T) {
 // When the address is taken, Apply says so and the forwarder does not run; the
 // next Apply tries again.
 func TestApplyWhenTheAddressIsTaken(t *testing.T) {
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	// A port that the kernel does not hand out by itself: no other socket takes
+	// it between the Close below and the next Apply.
+	addr := fmt.Sprintf("127.0.0.1:%d", porttest.Free(t, 1)[0])
+	ln, err := net.Listen("tcp4", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := ln.Addr().String()
 	f := New(quiet, Options{Addr: addr, NewUpstream: func([]string) Upstream { return fromZone() }})
 	defer f.Close()
 	if err := f.Apply(&edgev1.Dns{Enabled: true}); err == nil || f.Running() {

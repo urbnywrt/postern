@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/curve25519"
+
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // ---- fixtures -----------------------------------------------------------------
@@ -979,10 +981,10 @@ func TestDeleteSaysWhenTheDeviceIsGone(t *testing.T) {
 		noSecrets(t, "the error", fmt.Sprint(err))
 	}
 
-	// A failure without an answer is no news of the device either.
-	api := newFakeAPI(t, func(w http.ResponseWriter, _ *http.Request, _ []byte) {})
-	api.srv.Close()
-	if err := deleteDevice(t.Context(), api.srv.Client(), api.srv.URL, validAccount()); err == nil || errors.Is(err, ErrDeviceGone) {
+	// A failure without an answer is no news of the device either. Nothing
+	// listens on the port, and the kernel does not hand it out by itself.
+	dead := fmt.Sprintf("https://127.0.0.1:%d", porttest.Free(t, 1)[0])
+	if err := deleteDevice(t.Context(), &http.Client{}, dead, validAccount()); err == nil || errors.Is(err, ErrDeviceGone) {
 		t.Errorf("Delete without an answer = %v, want an error that is not ErrDeviceGone", err)
 	}
 }

@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/urbnywrt/postern/internal/panel/server"
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/version"
 )
 
@@ -265,15 +267,8 @@ func serveEnv(t *testing.T) map[string]string {
 // listens on.
 func closedBase(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return "http://" + addr
+	port := porttest.Free(t, 1)[0]
+	return "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
 }
 
 // releasesStub serves an empty release API: 404 to everything.

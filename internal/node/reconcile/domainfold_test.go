@@ -13,6 +13,7 @@ import (
 	nodev1 "github.com/urbnywrt/postern/gen/go/postern/node/v1"
 	"github.com/urbnywrt/postern/internal/edge"
 	"github.com/urbnywrt/postern/internal/node/state"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // The edge folds a server name before it uses it: ASCII lower case, and without the
@@ -185,13 +186,8 @@ func TestStoredDomainWithADotRoutesForTheSNIWithout(t *testing.T) {
 	enginePort := uint16(engine.Addr().(*net.TCPAddr).Port)
 
 	// A port that the edge can bind on the loopback.
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	edgeAddr := probe.Addr().String()
-	edgePort := uint32(probe.Addr().(*net.TCPAddr).Port)
-	_ = probe.Close()
+	edgePort := porttest.Free(t, 1)[0]
+	edgeAddr := addr(uint16(edgePort))
 
 	st := foldState(&nodev1.Proxy{Id: "A", ListenerId: "L1", Enabled: true, Domain: "Example.COM."})
 	st.Listeners[0].Kind = nodev1.ListenerKind_LISTENER_KIND_TLS

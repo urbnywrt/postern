@@ -28,6 +28,7 @@ import (
 	"github.com/urbnywrt/postern/internal/edge/egress"
 	"github.com/urbnywrt/postern/internal/engines"
 	"github.com/urbnywrt/postern/internal/links"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // update rewrites the golden files in testdata:
@@ -1214,16 +1215,11 @@ func portOf(t *testing.T, hostport string) uint16 {
 	return ap.Port()
 }
 
-// closedPort returns a loopback port that was just free: nothing listens there.
+// closedPort returns a loopback port that nothing listens on, and that the
+// kernel does not hand out by itself.
 func closedPort(t *testing.T) uint16 {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := portOf(t, ln.Addr().String())
-	_ = ln.Close()
-	return port
+	return uint16(porttest.Free(t, 1)[0])
 }
 
 const metricsBody = "# HELP mtg_domain_fronting A number of routings to front domain.\n# TYPE mtg_domain_fronting counter\nmtg_domain_fronting 0\n"

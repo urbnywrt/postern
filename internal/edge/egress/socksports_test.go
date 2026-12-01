@@ -923,32 +923,20 @@ func TestSocksPortsApplyValidation(t *testing.T) {
 // true, and the lowest when it is false.
 func threePorts(t *testing.T, busyIsHighest bool) (keep, fresh uint32, blocker net.Listener, busy uint32) {
 	t.Helper()
-	var lns []net.Listener
-	for range 3 {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		lns = append(lns, ln)
-	}
-	slices.SortFunc(lns, func(a, b net.Listener) int {
-		return a.Addr().(*net.TCPAddr).Port - b.Addr().(*net.TCPAddr).Port
-	})
+	ports := []uint32{freePort(t), freePort(t), freePort(t)}
+	slices.Sort(ports)
 	i := 0
 	if busyIsHighest {
 		i = 2
 	}
-	blocker = lns[i]
-	t.Cleanup(func() { _ = blocker.Close() })
-	var free []uint32
-	for j, ln := range lns {
-		if j == i {
-			continue
-		}
-		free = append(free, uint32(ln.Addr().(*net.TCPAddr).Port))
-		_ = ln.Close()
+	busy = ports[i]
+	blocker, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", busy))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return free[0], free[1], blocker, uint32(blocker.Addr().(*net.TCPAddr).Port)
+	t.Cleanup(func() { _ = blocker.Close() })
+	free := slices.Delete(ports, i, i+1)
+	return free[0], free[1], blocker, busy
 }
 
 func TestSocksPortsApplyBindFailureKeepsThePreviousPorts(t *testing.T) {

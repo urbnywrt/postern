@@ -153,7 +153,9 @@ func TestRefusedConfigurationLeavesTheDNSAlone(t *testing.T) {
 // forwarder does not run, the error is logged once, and the next SetConfig
 // tries again.
 func TestDNSBindFailureDoesNotRefuseTheConfiguration(t *testing.T) {
-	taken, err := net.Listen("tcp4", "127.0.0.1:0")
+	// A port that the kernel does not hand out by itself: no other socket takes
+	// it between the Close below and the next SetConfig.
+	taken, err := net.Listen("tcp4", addr(freePorts(t, 1)[0]))
 	if err != nil {
 		t.Fatal(err)
 	}

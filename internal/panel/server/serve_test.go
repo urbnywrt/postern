@@ -390,9 +390,7 @@ func TestListenAndServeReportsAPortThatIsTaken(t *testing.T) {
 }
 
 func TestListenAndServeUsesTheConfiguredAddress(t *testing.T) {
-	free := listener(t)
-	addr := free.Addr().String()
-	_ = free.Close()
+	addr := freeAddr(t)
 	p := newPanel(t, func(c *Config) { c.Listen = addr })
 
 	ctx, cancel := context.WithCancel(context.Background())

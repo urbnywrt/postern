@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // testToken is the API token of the tests: made up, and long enough to stand
@@ -454,10 +456,13 @@ func TestCloudflareErrorsNeverHoldTheToken(t *testing.T) {
 		})
 	}
 
-	// A connection that fails: the error names the step, not the URL.
-	f := newFakeCF(t)
-	cf := testCloudflare(t, f, testToken)
-	f.Close()
+	// A connection that fails: the error names the step, not the URL. Nothing
+	// listens on the port, and the kernel does not hand it out by itself.
+	m := &Manager{}
+	m.init()
+	t.Cleanup(m.transport.CloseIdleConnections)
+	api := fmt.Sprintf("https://127.0.0.1:%d/client/v4", porttest.Free(t, 1)[0])
+	cf := newCloudflare(CloudflareToken(testToken), m.httpClient(), api)
 	err := cf.Present(t.Context(), "web.example.com", "v")
 	if err == nil || strings.Contains(err.Error(), testToken) || strings.Contains(err.Error(), "/client/v4") {
 		t.Errorf("a failed connection: %v", err)

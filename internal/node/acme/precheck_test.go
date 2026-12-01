@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 // zoneDoH is a DNS-over-HTTPS endpoint for the tests, on an httptest TLS
@@ -141,13 +144,11 @@ func TestThePropagationIsCheckedAtCloudflareAndAtGoogle(t *testing.T) {
 	}
 }
 
-// deadURL is the URL of an endpoint where nothing listens any more, as an
-// address that a node cannot reach.
+// deadURL is the URL of an endpoint where nothing listens, as an address that a
+// node cannot reach.
 func deadURL(t *testing.T) string {
 	t.Helper()
-	z := newZoneDoH(t)
-	z.Close()
-	return z.url()
+	return fmt.Sprintf("https://127.0.0.1:%d/dns-query", porttest.Free(t, 1)[0])
 }
 
 func TestCheckerFailsOverInsideAProvider(t *testing.T) {

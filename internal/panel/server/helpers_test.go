@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	panelv1 "github.com/urbnywrt/postern/gen/go/postern/panel/v1"
 	"github.com/urbnywrt/postern/gen/go/postern/panel/v1/panelv1connect"
 	"github.com/urbnywrt/postern/internal/panel/auth"
+	"github.com/urbnywrt/postern/internal/porttest"
 )
 
 const (
@@ -48,12 +50,14 @@ const (
 // that none of them makes a request to DB-IP.
 func closedBase(t *testing.T) string {
 	t.Helper()
-	ln := listener(t)
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return "http://" + addr
+	return "http://" + freeAddr(t)
+}
+
+// freeAddr is an address of 127.0.0.1 on a port that nothing listens on now, and
+// that the kernel does not hand out by itself.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(int(porttest.Free(t, 1)[0])))
 }
 
 // lockedBuffer is a buffer that several goroutines may write to and read.

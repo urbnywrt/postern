@@ -21,6 +21,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/urbnywrt/postern/internal/porttest"
 	"github.com/urbnywrt/postern/internal/socks5"
 )
 
@@ -745,12 +746,7 @@ func TestDialErrorReplies(t *testing.T) {
 
 func TestRealRefusedConnection(t *testing.T) {
 	// A port nobody listens on: the error is the one the net package makes.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := ln.Addr().String()
-	_ = ln.Close()
+	target := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(porttest.Free(t, 1)[0])))
 
 	dial := func(ctx context.Context, req socks5.Request) (net.Conn, error) {
 		var d net.Dialer
@@ -1018,7 +1014,9 @@ func TestNothingSecretIsLogged(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 func TestServeReturnsWhenListenerIsClosed(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	// A port that the kernel does not hand out by itself: no other socket takes
+	// it after the Close below, and the dial at the end is refused.
+	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(porttest.Free(t, 1)[0]))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2228,14 +2226,9 @@ func TestDialRejectsBadArguments(t *testing.T) {
 }
 
 func TestDialProxyUnreachable(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	_ = ln.Close()
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(porttest.Free(t, 1)[0])))
 
-	_, err = dialVia(addr, "", "", "192.0.2.1:443")
+	_, err := dialVia(addr, "", "", "192.0.2.1:443")
 	if !errors.Is(err, syscall.ECONNREFUSED) {
 		t.Fatalf("error %v, want one that answers to ECONNREFUSED", err)
 	}
