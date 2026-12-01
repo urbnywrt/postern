@@ -250,6 +250,15 @@ func (e *ProviderVersions) Apply(ctx context.Context, r *store.Rollout, s *store
 // egresses that carry traffic count: an instance that only the check chain
 // takes neither fails nor holds the step, and a node that only checks the
 // provider is done. A node left alone (foreign) is done at once.
+//
+// An egress reported failed with no generation (Generation 0) had no working
+// instance when the node reported: say, a subscription that was never
+// fetched. The node reports an egress failed only when nothing of it serves;
+// while an older generation serves, the egress is serving, at its running
+// version, with FailedVersion set when a new version failed, and that fails
+// the step. So no instance of such an egress worked, nothing that served is
+// lost to the target, and the rollout leaves it be: it neither fails the step
+// nor holds it, and it counts as reported.
 func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store.RolloutStep) (bool, error) {
 	n, err := e.db.NodeByID(ctx, s.NodeID)
 	if err != nil {
@@ -278,6 +287,9 @@ func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store
 		if rep.ReportGeneration < gen {
 			done = false
 			continue
+		}
+		if rep.Phase == phaseFailed && rep.Generation == 0 {
+			continue // no instance of it worked: nothing for the rollout to break
 		}
 		if rep.FailedVersion == r.ToVersion || rep.Phase == phaseFailed {
 			return false, fmt.Errorf("%s of egress %s on node %s: %s", r.Component, rep.EgressID, n.Name, cmp.Or(rep.Reason, "failed"))

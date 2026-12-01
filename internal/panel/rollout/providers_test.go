@@ -1,6 +1,9 @@
 package rollout
 
 import (
+	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,5 +101,88 @@ func TestProviderIgnoresCheckOnlyInstances(t *testing.T) {
 	f.waitStatus(ro.ID, store.RolloutCompleted, -1)
 	if s := f.step(ro.ID, 1); s.Status != store.StepDone {
 		t.Errorf("the node that only checks xray: %s %q", s.Status, s.Error)
+	}
+}
+
+// trafficEgresses are the egresses that carry traffic on every node, each
+// with its provider.
+type trafficEgresses map[string]string
+
+func (t trafficEgresses) NodeProviders(context.Context, string) ([]string, error) {
+	return slices.Compact(slices.Sorted(maps.Values(t))), nil
+}
+
+func (t trafficEgresses) NodeTrafficEgresses(context.Context, string) (map[string]string, error) {
+	return maps.Clone(t), nil
+}
+
+// twoEgresses runs xray in traffic on two egresses: w and s.
+var twoEgresses = trafficEgresses{"w": proxies.EngineXray, "s": proxies.EngineXray}
+
+// checkProviderStep runs Check of a step of an xray rollout on node A, which
+// applied the generation of the step, with the egress reports given.
+func checkProviderStep(t *testing.T, nodes ProviderNodes, reps ...proxies.EgressReport) (bool, error) {
+	t.Helper()
+	f := newFixture(t, map[string][]string{"A": nil})
+	const gen = 3
+	n, err := f.db.ModifyNode(f.ctx, f.nodes["A"].ID, func(n *store.Node) error {
+		n.DesiredGeneration, n.AppliedGeneration = gen, gen
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reports.setEgress(n.ID, reps)
+	e := NewProviderVersions(EngineConfig{DB: f.db, Catalog: f.catalog, Reports: f.reports, Writer: f.writer, Now: f.clock.Now}, nodes, f.reports)
+	r := &store.Rollout{Component: proxies.EngineXray, Channel: xrayChannel, FromVersion: xrayFrom, ToVersion: xrayTo}
+	return e.Check(f.ctx, r, &store.RolloutStep{NodeID: n.ID, Generation: gen})
+}
+
+const noSubscription = "the subscription has not been fetched yet"
+
+// An egress that had no working instance (a subscription never fetched)
+// neither fails nor holds the step.
+func TestProviderStepSkipsAnEgressWithNoInstance(t *testing.T) {
+	done, err := checkProviderStep(t, twoEgresses,
+		proxies.EgressReport{EgressID: "w", Provider: proxies.EngineXray, Phase: phaseServing, Version: xrayTo, Generation: 5, ReportGeneration: 3},
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, FailedVersion: xrayTo, Reason: noSubscription, ReportGeneration: 3})
+	if !done || err != nil {
+		t.Fatalf("Check = %v, %v; want done", done, err)
+	}
+}
+
+func TestProviderStepDoneWhenEveryEgressHasNoInstance(t *testing.T) {
+	done, err := checkProviderStep(t, trafficEgresses{"s": proxies.EngineXray},
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, FailedVersion: xrayTo, Reason: noSubscription, ReportGeneration: 3})
+	if !done || err != nil {
+		t.Fatalf("Check = %v, %v; want done", done, err)
+	}
+}
+
+// A new version that broke an egress which served still fails the step.
+func TestProviderStepStillFailsOnABrokenServingEgress(t *testing.T) {
+	done, err := checkProviderStep(t, twoEgresses,
+		proxies.EgressReport{EgressID: "w", Provider: proxies.EngineXray, Phase: phaseServing, Version: xrayFrom, Generation: 4, FailedVersion: xrayTo, Reason: "the trial of the binary failed", ReportGeneration: 3})
+	if done || err == nil || !strings.Contains(err.Error(), "egress w") {
+		t.Fatalf("Check = %v, %v; want an error naming egress w", done, err)
+	}
+}
+
+func TestProviderStepStillWaitsOnAStartingEgress(t *testing.T) {
+	done, err := checkProviderStep(t, twoEgresses,
+		proxies.EgressReport{EgressID: "w", Provider: proxies.EngineXray, Phase: phaseServing, Version: xrayTo, Generation: 5, ReportGeneration: 3},
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: "starting", ReportGeneration: 3})
+	if done || err != nil {
+		t.Fatalf("Check = %v, %v; want waiting", done, err)
+	}
+}
+
+// A failed report that names a generation is not one of an egress with no
+// instance: it fails the step.
+func TestProviderStepStillFailsOnAFailedEgressWithAGeneration(t *testing.T) {
+	done, err := checkProviderStep(t, twoEgresses,
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, Generation: 2, FailedVersion: xrayTo, Reason: "it broke", ReportGeneration: 3})
+	if done || err == nil || !strings.Contains(err.Error(), "egress s") {
+		t.Fatalf("Check = %v, %v; want an error naming egress s", done, err)
 	}
 }
