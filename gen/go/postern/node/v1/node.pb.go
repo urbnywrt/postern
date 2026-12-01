@@ -577,6 +577,8 @@ type GetInfoResponse struct {
 	//                     edge like the operator's roll does;
 	//   "edge-version"    edge_version is the version the running edge
 	//                     reports, not the agent's;
+	//   "egress-check-all" EgressChain.check_only: the node keeps and checks
+	//                     the egresses of a chain that no proxy uses;
 	//   "egress-interface" egresses of kind DIRECT through an interface of the
 	//                     node (params_json "interface"); one from an address
 	//                     of the node only is in the baseline;
@@ -1920,8 +1922,11 @@ type EgressChain struct {
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	MemberEgressIds []string               `protobuf:"bytes,2,rep,name=member_egress_ids,json=memberEgressIds,proto3" json:"member_egress_ids,omitempty"`
 	Check           *HealthCheck           `protobuf:"bytes,3,opt,name=check,proto3" json:"check,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// check_only marks a chain the node only checks: no proxy uses it, the node
+	// keeps the instances of its egresses, and diagnostics leave it out.
+	CheckOnly     bool `protobuf:"varint,4,opt,name=check_only,json=checkOnly,proto3" json:"check_only,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EgressChain) Reset() {
@@ -1973,6 +1978,13 @@ func (x *EgressChain) GetCheck() *HealthCheck {
 		return x.Check
 	}
 	return nil
+}
+
+func (x *EgressChain) GetCheckOnly() bool {
+	if x != nil {
+		return x.CheckOnly
+	}
+	return false
 }
 
 type HealthCheck struct {
@@ -4629,11 +4641,13 @@ const file_postern_node_v1_node_proto_rawDesc = "" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1b.postern.node.v1.EgressKindR\x04kind\x12\x1f\n" +
 	"\vparams_json\x18\x03 \x01(\tR\n" +
 	"paramsJson\x12#\n" +
-	"\rrefresh_nonce\x18\x04 \x01(\x04R\frefreshNonce\"}\n" +
+	"\rrefresh_nonce\x18\x04 \x01(\x04R\frefreshNonce\"\x9c\x01\n" +
 	"\vEgressChain\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12*\n" +
 	"\x11member_egress_ids\x18\x02 \x03(\tR\x0fmemberEgressIds\x122\n" +
-	"\x05check\x18\x03 \x01(\v2\x1c.postern.node.v1.HealthCheckR\x05check\"\xd0\x01\n" +
+	"\x05check\x18\x03 \x01(\v2\x1c.postern.node.v1.HealthCheckR\x05check\x12\x1d\n" +
+	"\n" +
+	"check_only\x18\x04 \x01(\bR\tcheckOnly\"\xd0\x01\n" +
 	"\vHealthCheck\x12)\n" +
 	"\x10interval_seconds\x18\x01 \x01(\rR\x0fintervalSeconds\x12'\n" +
 	"\x0ftimeout_seconds\x18\x02 \x01(\rR\x0etimeoutSeconds\x12%\n" +

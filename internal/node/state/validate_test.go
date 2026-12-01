@@ -1116,3 +1116,31 @@ func TestDNSModeOf(t *testing.T) {
 		}
 	}
 }
+
+// A chain marked check_only carries no traffic: neither the node's default
+// nor a proxy's chain nor a scope chain may be one; used by nothing it is fine.
+func TestValidateRefusesACheckOnlyChainInUse(t *testing.T) {
+	withCheck := func() *nodev1.NodeState {
+		st := validState()
+		st.Chains = append(st.Chains, &nodev1.EgressChain{Id: "check", CheckOnly: true, MemberEgressIds: []string{"direct"}})
+		return st
+	}
+	for _, tc := range []struct {
+		name   string
+		mutate func(st *nodev1.NodeState)
+	}{
+		{"the node's default chain", func(st *nodev1.NodeState) { st.Settings.DefaultChainId = "check" }},
+		{"a proxy's chain", func(st *nodev1.NodeState) { st.Proxies[0].EgressChainId = "check" }},
+		{"a scope chain", func(st *nodev1.NodeState) { st.Proxies[1].EgressScopeChains["fetch"] = "check" }},
+	} {
+		st := withCheck()
+		tc.mutate(st)
+		err := Validate(st, telemtOnly)
+		if err == nil || !strings.Contains(err.Error(), "for checks only") {
+			t.Errorf("%s: Validate = %v, want the check-only chain refused", tc.name, err)
+		}
+	}
+	if err := Validate(withCheck(), telemtOnly); err != nil {
+		t.Errorf("a check-only chain used by nothing: Validate = %v", err)
+	}
+}

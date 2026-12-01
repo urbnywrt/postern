@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -851,5 +852,71 @@ func TestProviderOfAScopeChain(t *testing.T) {
 	h.pass()
 	if rec := h.runtime().Egresses["me-out"]; rec.Generation != 0 || len(rec.Draining) != 1 {
 		t.Errorf("record = %+v, want g1 draining: no chain in use takes the egress", rec)
+	}
+}
+
+// checkOnlyState has no proxies: the default chain of a direct egress d, the
+// check-only chain check of a WARP egress w and a Psiphon egress p, and the
+// chain idle of an Xray egress x that nothing uses.
+func checkOnlyState(check ...string) *nodev1.NodeState {
+	return &nodev1.NodeState{
+		Settings: &nodev1.NodeSettings{DefaultChainId: "default"},
+		Egresses: []*nodev1.Egress{
+			{Id: "d", Kind: nodev1.EgressKind_EGRESS_KIND_DIRECT},
+			{Id: "w", Kind: nodev1.EgressKind_EGRESS_KIND_WARP},
+			psiphonEgressWithID("p"),
+			uriEgress("x", vless("idle.example.com", 443, "x")),
+		},
+		Chains: []*nodev1.EgressChain{
+			{Id: "default", MemberEgressIds: []string{"d"}},
+			{Id: "check", CheckOnly: true, MemberEgressIds: check},
+			{Id: "idle", MemberEgressIds: []string{"x"}},
+		},
+	}
+}
+
+func psiphonEgressWithID(id string) *nodev1.Egress {
+	e := psiphonEgress("NL")
+	e.Id = id
+	return e
+}
+
+// The egresses of a check-only chain get instances although no proxy uses the
+// chain; those of a chain that nothing uses do not.
+func TestNeededEgressesTakesACheckOnlyChain(t *testing.T) {
+	got := slices.Sorted(maps.Keys(neededEgresses(checkOnlyState("w", "p"))))
+	if want := []string{"p", "w"}; !slices.Equal(got, want) {
+		t.Errorf("needed egresses = %v, want %v", got, want)
+	}
+}
+
+// A check-only chain changes no proxy's instance: the hash of an enabled
+// proxy, and of one on the middle proxies whose NAT address comes from its
+// chain, is the same with the chain and without it.
+func TestACheckOnlyChainKeepsTheProxyHash(t *testing.T) {
+	h := newHarness(t)
+	hashes := func(withCheck bool) map[string]string {
+		st := h.baseState(1)
+		me := proto.Clone(st.Proxies[0]).(*nodev1.Proxy)
+		me.Id, me.Domain, me.UseMiddleProxy, me.AdTag = "P2", "b.example.com", true, "0123456789abcdef0123456789abcdef"
+		st.Proxies = append(st.Proxies, me)
+		if withCheck {
+			st.Egresses = append(st.Egresses, &nodev1.Egress{Id: "w", Kind: nodev1.EgressKind_EGRESS_KIND_WARP})
+			st.Chains = append(st.Chains, &nodev1.EgressChain{Id: "check", CheckOnly: true, MemberEgressIds: []string{"direct", "w"}})
+		}
+		p := &pass{r: h.r, ctx: context.Background(), st: st, rt: state.NewRuntime()}
+		out := map[string]string{}
+		for _, pr := range st.Proxies {
+			pl := p.planProxy(pr)
+			if pl.err != nil || pl.hash == "" {
+				t.Fatalf("plan of %s: hash %q, err %v", pr.GetId(), pl.hash, pl.err)
+			}
+			out[pr.GetId()] = pl.hash
+		}
+		return out
+	}
+	without, with := hashes(false), hashes(true)
+	if !maps.Equal(without, with) {
+		t.Errorf("hashes without the check chain %v, with it %v", without, with)
 	}
 }

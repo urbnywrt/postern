@@ -282,6 +282,7 @@ var capabilities = []string{
 	"edge-roll",           // data/run/roll-edge (state.Paths.EdgeRollPath)
 	"edge-roll-nonce",     // NodeSettings.edge_roll_nonce rolls the edge (slice 6)
 	"edge-version",        // edge_version is the running edge's (Ruling 38)
+	"egress-check-all",    // EgressChain.check_only: the node keeps and checks the egresses of a chain no proxy uses (v1.0.2)
 	"egress-interface",    // DIRECT egresses through an interface of the node (Ruling S2-19)
 	"egress-psiphon-any",  // PSIPHON egresses without a country: Psiphon picks the server (v1.0.1)
 	"egress-psiphon-core", // PSIPHON egresses on Psiphon's own client (not "egress-psiphon": warp-plus)

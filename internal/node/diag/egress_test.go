@@ -361,3 +361,24 @@ func TestEachUnit(t *testing.T) {
 		t.Errorf("never started: %+v", r)
 	}
 }
+
+// A chain marked check_only is the panel's, for its checks: diagnostics leave
+// it out, even when it shares a member with a chain in use.
+func TestMemberTargetsLeaveOutACheckOnlyChain(t *testing.T) {
+	st := &nodev1.NodeState{
+		Settings: &nodev1.NodeSettings{DefaultChainId: "c1"},
+		Egresses: []*nodev1.Egress{
+			{Id: "d", Kind: nodev1.EgressKind_EGRESS_KIND_DIRECT},
+			{Id: "s", Kind: nodev1.EgressKind_EGRESS_KIND_SOCKS5, ParamsJson: `{"addr":"192.0.2.50:1080"}`},
+		},
+		Chains: []*nodev1.EgressChain{
+			{Id: "c1", MemberEgressIds: []string{"d"}},
+			{Id: "check", CheckOnly: true, MemberEgressIds: []string{"d", "s"}},
+		},
+	}
+	got := memberTargets(&Env{Desired: st, Runtime: state.NewRuntime()})
+	want := []string{MemberTarget("c1", "d")}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("targets = %v, want %v", got, want)
+	}
+}

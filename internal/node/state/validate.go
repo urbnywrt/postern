@@ -67,7 +67,8 @@ func (e *ValidationError) Error() string {
 //     selection of its servers, warp without parameters, psiphon with an exit
 //     country of Psiphon and partner ids both or neither (egressparams.go);
 //     chains: existing members, each
-//     once, at least one;
+//     once, at least one; a chain marked check_only is neither the node's
+//     default nor the chain or a scope chain of a proxy;
 //   - settings: dns_mode is "", "doh" or "system"; in DNS mode doh no listener
 //     takes 127.0.0.2:53, the address of the edge's DNS forwarder;
 //     artifact_source is "", "panel" or "direct".
@@ -505,12 +506,21 @@ func (v *validator) chains(cs []*nodev1.EgressChain, egresses map[string]*nodev1
 	return byID
 }
 
+// notCheckOnly refuses chain id as a chain of traffic when it is marked
+// check_only: such a chain is only checked, nothing goes out through it.
+func (v *validator) notCheckOnly(chains map[string]*nodev1.EgressChain, id string) {
+	if c := chains[id]; c.GetCheckOnly() {
+		v.addf("chain %.70q is for checks only: no proxy and no node default can use it", id)
+	}
+}
+
 func (v *validator) settings(s *nodev1.NodeSettings, chains map[string]*nodev1.EgressChain) string {
 	def := s.GetDefaultChainId()
 	if def != "" {
 		if _, ok := chains[def]; !ok {
 			v.addf("the default chain %.70q does not exist", def)
 		}
+		v.notCheckOnly(chains, def)
 	}
 	for _, c := range s.GetBlacklistCidrs() {
 		if _, err := ParseBlacklistEntry(c); err != nil {
@@ -687,6 +697,7 @@ func (v *validator) proxies(ps []*nodev1.Proxy, listeners map[string]*nodev1.Lis
 			if _, ok := chains[c]; !ok {
 				v.addf("%s: egress chain %.70q does not exist", name, c)
 			}
+			v.notCheckOnly(chains, c)
 		} else if defaultChain == "" {
 			v.addf("%s: no egress chain (set egress_chain_id or the node's default chain)", name)
 		}
@@ -698,6 +709,7 @@ func (v *validator) proxies(ps []*nodev1.Proxy, listeners map[string]*nodev1.Lis
 			if _, ok := chains[c]; !ok {
 				v.addf("%s: egress chain %.70q of scope %.70q does not exist", name, c, scope)
 			}
+			v.notCheckOnly(chains, c)
 		}
 	}
 }

@@ -608,8 +608,8 @@ func TestGetInfo(t *testing.T) {
 		// The list of this build, as node.proto documents it (Ruling 43),
 		// sorted.
 		Capabilities: []string{
-			"artifact-direct", "artifact-trial", "diagnostics", "dns-forwarder", "edge-roll", "edge-roll-nonce", "edge-version", "egress-interface",
-			"egress-psiphon-any", "egress-psiphon-core", "egress-warp", "egress-xray", "engine-mtg", "faketls", "last-error", "me-routing",
+			"artifact-direct", "artifact-trial", "diagnostics", "dns-forwarder", "edge-roll", "edge-roll-nonce", "edge-version", "egress-check-all",
+			"egress-interface", "egress-psiphon-any", "egress-psiphon-core", "egress-warp", "egress-xray", "engine-mtg", "faketls", "last-error", "me-routing",
 			"restart-nonce", "rollout-status", "stats-v2", "update-edge", "update-self", "web-diagnostics",
 		},
 		Binaries: &nodev1.NodeBinaries{}, // nothing installed in bin/

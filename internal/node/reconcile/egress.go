@@ -31,7 +31,9 @@ import (
 // container of Xray or Psiphon with a SOCKS5 port on 127.0.0.1 per member,
 // one instance per egress that a chain in use takes: a chain of an enabled
 // proxy (its own, the node's default for one that names none, and its scope
-// chains) or the node's default chain. A member is a member of every chain that
+// chains) or the node's default chain, or that a chain marked check_only
+// takes: no traffic goes through such a chain, the edge only checks its
+// members, so that the panel sees the health of every egress. A member is a member of every chain that
 // lists the egress, in the order of the chain, and a subscription expands into
 // its servers in its own order.
 //
@@ -119,8 +121,9 @@ func providerMembers(id string, rec state.EgressRecord) []*edgev1.ChainMember {
 	return out
 }
 
-// usedChains are the chains in use: those of the enabled proxies (their own,
-// or the node's default, and their scope chains) and the node's default chain.
+// usedChains are the chains in use, those that carry traffic: those of the
+// enabled proxies (their own, or the node's default, and their scope chains)
+// and the node's default chain. A chain marked check_only is never one.
 func usedChains(st *nodev1.NodeState) map[string]bool {
 	def := st.GetSettings().GetDefaultChainId()
 	used := map[string]bool{}
@@ -140,8 +143,8 @@ func usedChains(st *nodev1.NodeState) map[string]bool {
 	return used
 }
 
-// neededEgresses are the egresses of a provider that a chain in use takes, by
-// id.
+// neededEgresses are the egresses of a provider that a chain in use or a chain
+// marked check_only takes, by id.
 func neededEgresses(st *nodev1.NodeState) map[string]*nodev1.Egress {
 	egresses := map[string]*nodev1.Egress{}
 	for _, e := range st.GetEgresses() {
@@ -150,7 +153,7 @@ func neededEgresses(st *nodev1.NodeState) map[string]*nodev1.Egress {
 	used := usedChains(st)
 	out := map[string]*nodev1.Egress{}
 	for _, c := range st.GetChains() {
-		if !used[c.GetId()] {
+		if !used[c.GetId()] && !c.GetCheckOnly() {
 			continue
 		}
 		for _, id := range c.GetMemberEgressIds() {

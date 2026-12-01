@@ -354,3 +354,19 @@ func TestEdgeConfigListenerDefaults(t *testing.T) {
 		}
 	}
 }
+
+// The edge gets the check-only chain, as it gets every chain, so that it
+// checks its members: a direct member is among them.
+func TestEdgeConfigHasTheCheckOnlyChain(t *testing.T) {
+	cfg := buildEdgeConfig(checkOnlyState("d", "w", "p"), state.NewRuntime(), 1, nil)
+	var found bool
+	for _, c := range cfg.GetChains() {
+		found = found || c.GetId() == "check"
+	}
+	if !found {
+		t.Fatalf("chains %v, want check among them", cfg.GetChains())
+	}
+	if got := chainMembers(cfg, "check"); !slices.Contains(got, "d=direct:") {
+		t.Errorf("members of check = %v, want d's", got)
+	}
+}
