@@ -754,8 +754,9 @@ func TestSubscriptionKeptWhenAnotherUserAgentFails(t *testing.T) {
 		t.Errorf("record = %+v, want generation 1, User-Agent a still", rec)
 	}
 	evs := h.eventsOf("subscription_failed")
-	if len(evs) != 1 || !strings.Contains(evs[0].GetMessage(), "the servers fetched before stay") {
-		t.Errorf("subscription_failed events = %v", evs)
+	if len(evs) != 1 || !strings.Contains(evs[0].GetMessage(), "the servers fetched before stay") ||
+		!strings.Contains(evs[0].GetMessage(), "could not be fetched: fetched as b: ") {
+		t.Errorf("subscription_failed events = %v, want one that names User-Agent b", evs)
 	}
 	h.pass()
 	if srv.hitCount() != 2 {
@@ -795,6 +796,64 @@ func TestSubscriptionRecordWithoutUserAgentIsFetchedAgain(t *testing.T) {
 	}
 	if rec := h.runtime().Egresses["sub"]; rec.SubscriptionUserAgent != "postern-node/dev" {
 		t.Errorf("recorded User-Agent = %q", rec.SubscriptionUserAgent)
+	}
+}
+
+// A record from before the User-Agent was recorded whose fetch with the
+// default fails keeps the servers fetched before.
+func TestSubscriptionRecordWithoutUserAgentKeptWhenTheDefaultFails(t *testing.T) {
+	h := newHarness(t)
+	a := vless("a.example.com", 443, "A")
+	srv, hostport := newSubServer(t, lines(a))
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "", 5)))
+	h.pass()
+	cache := filepath.Join(h.paths.EgressDir("sub"), "subscription.txt")
+	before, err := os.ReadFile(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := h.runtime()
+	rec := rt.Egresses["sub"]
+	rec.SubscriptionUserAgent = ""
+	rec.SubscriptionFetched = h.clock.Now().Add(-time.Minute)
+	rt.Egresses["sub"] = rec
+	if err := h.store.SaveRuntime(rt); err != nil {
+		t.Fatal(err)
+	}
+
+	srv.set("", http.StatusBadGateway)
+	h.pass()
+	if srv.hitCount() != 2 || srv.agentSeen() != "postern-node/dev" {
+		t.Fatalf("fetched %d times, last as %q; want 2, as postern-node/dev", srv.hitCount(), srv.agentSeen())
+	}
+	if after, err := os.ReadFile(cache); err != nil || string(after) != string(before) {
+		t.Errorf("cache = %q, %v; want the body fetched before", after, err)
+	}
+	if got := memberKeys(h, "sub"); !slices.Equal(got, []string{keyOf(t, a)}) {
+		t.Errorf("members = %v, want those of the cache", got)
+	}
+	if rec := h.runtime().Egresses["sub"]; rec.Generation != 1 || rec.SubscriptionUserAgent != "" {
+		t.Errorf("record = %+v, want generation 1, no User-Agent still", rec)
+	}
+	evs := h.eventsOf("subscription_failed")
+	if len(evs) != 1 || !strings.Contains(evs[0].GetMessage(), "fetched as postern-node/dev: ") ||
+		!strings.Contains(evs[0].GetMessage(), "the servers fetched before stay") {
+		t.Errorf("subscription_failed events = %v", evs)
+	}
+}
+
+// A subscription egress whose subscription was never fetched has no binary
+// tried: it reports failed, with no generation and no failed_version.
+func TestSubscriptionNotFetchedReportsNoFailedVersion(t *testing.T) {
+	h := newHarness(t)
+	srv, hostport := newSubServer(t, "")
+	srv.set("", http.StatusBadGateway)
+	h.apply(h.providerState(1, subEgressUA(subURL(hostport), "", 0)))
+	h.pass()
+	got := h.r.Status().GetEgressInstances()
+	if len(got) != 1 || got[0].GetEgressId() != "sub" || got[0].GetPhase() != "failed" || got[0].GetGeneration() != 0 ||
+		got[0].GetFailedVersion() != "" || !strings.Contains(got[0].GetReason(), "not been fetched") {
+		t.Errorf("egress_instances = %v, want sub failed, generation 0, no failed_version, with the reason", got)
 	}
 }
 

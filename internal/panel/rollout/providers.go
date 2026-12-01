@@ -251,14 +251,15 @@ func (e *ProviderVersions) Apply(ctx context.Context, r *store.Rollout, s *store
 // takes neither fails nor holds the step, and a node that only checks the
 // provider is done. A node left alone (foreign) is done at once.
 //
-// An egress reported failed with no generation (Generation 0) had no working
-// instance when the node reported: say, a subscription that was never
-// fetched. The node reports an egress failed only when nothing of it serves;
-// while an older generation serves, the egress is serving, at its running
-// version, with FailedVersion set when a new version failed, and that fails
-// the step. So no instance of such an egress worked, nothing that served is
-// lost to the target, and the rollout leaves it be: it neither fails the step
-// nor holds it, and it counts as reported.
+// An egress reported failed with no generation (Generation 0) has no serving
+// instance. When its failure is not an attempt of the target (nothing was
+// tried: say, a subscription that was never fetched, reported with no
+// FailedVersion; or another version failed), it has nothing the rollout can
+// break: it neither fails the step nor holds it, and it counts as reported.
+// An attempt of the target that failed (FailedVersion is the target) fails the
+// step, also for an egress whose container was lost. An agent older than
+// v1.0.3 names the target on every failure, so there the step fails as
+// before.
 func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store.RolloutStep) (bool, error) {
 	n, err := e.db.NodeByID(ctx, s.NodeID)
 	if err != nil {
@@ -288,8 +289,10 @@ func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store
 			done = false
 			continue
 		}
-		if rep.Phase == phaseFailed && rep.Generation == 0 {
-			continue // no instance of it worked: nothing for the rollout to break
+		if rep.Phase == phaseFailed && rep.Generation == 0 && rep.FailedVersion != r.ToVersion {
+			// No serving instance, and the failure is not an attempt of
+			// the target: nothing the rollout can break.
+			continue
 		}
 		if rep.FailedVersion == r.ToVersion || rep.Phase == phaseFailed {
 			return false, fmt.Errorf("%s of egress %s on node %s: %s", r.Component, rep.EgressID, n.Name, cmp.Or(rep.Reason, "failed"))

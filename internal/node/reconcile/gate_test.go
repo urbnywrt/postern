@@ -208,7 +208,9 @@ func TestGateGoesStraightToTheEngineThroughAnOlderEdge(t *testing.T) {
 // answer 200.
 func TestProxySecretThroughSOCKS(t *testing.T) {
 	status := http.StatusOK
+	var agent string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		agent = r.Header.Get("User-Agent")
 		if r.URL.Path != "/getProxySecret" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -224,6 +226,9 @@ func TestProxySecretThroughSOCKS(t *testing.T) {
 	r := &Reconciler{proxySecretURL: "https://example.com/getProxySecret", gateTLS: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
 	if err := r.checkProxySecret(context.Background(), socks); err != nil {
 		t.Fatalf("checkProxySecret = %v", err)
+	}
+	if agent != "Mozilla/5.0" { // what Telegram is fetched with, as the engine does
+		t.Errorf("User-Agent = %q, want Mozilla/5.0", agent)
 	}
 	status = http.StatusForbidden
 	if err := r.checkProxySecret(context.Background(), socks); err == nil || !strings.Contains(err.Error(), "403") {

@@ -86,10 +86,16 @@ type subKey struct {
 	ua      string
 }
 
+// agentUserAgent is the User-Agent of the agent's own requests: its downloads
+// and the subscriptions that name none.
+func (r *Reconciler) agentUserAgent() string {
+	return "postern-node/" + cmp.Or(r.Version, "dev")
+}
+
 // subscriptionUserAgent is the User-Agent a subscription is fetched with: that
 // of its params, else the agent's, as its downloads have it.
 func (r *Reconciler) subscriptionUserAgent(p state.SubscriptionParams) string {
-	return cmp.Or(p.UserAgent, "postern-node/"+cmp.Or(r.Version, "dev"))
+	return cmp.Or(p.UserAgent, r.agentUserAgent())
 }
 
 // refreshLists fetches what is due of the lists the agent keeps: the
@@ -140,9 +146,10 @@ func urlHash(u string) string {
 // than the one of the last fetch), it is to be fetched with another User-Agent
 // than the last fetch was, or the one it has is six hours old; not while a
 // failure of the same URL, nonce and User-Agent is recent. A fetch that fails
-// keeps the subscription fetched before, whatever its User-Agent. A subscription fetched
-// is in the runtime record at once, whatever becomes of the pass. It returns
-// only the interruption of the pass.
+// keeps the subscription fetched before, whatever its User-Agent, and its
+// reason names the User-Agent. A subscription fetched is in the runtime record
+// at once, whatever becomes of the pass. It returns only the interruption of
+// the pass.
 func (p *pass) refreshSubscription(e *nodev1.Egress, params state.SubscriptionParams, key subKey) error {
 	id := e.GetId()
 	rec := p.rt.Egresses[id]
@@ -157,6 +164,9 @@ func (p *pass) refreshSubscription(e *nodev1.Egress, params state.SubscriptionPa
 
 	fail := func(reason string) {
 		p.r.subRetry[key] = p.r.now().Add(subscriptionRetryAfter) // from the end of the fetch
+		// The User-Agent is printable ASCII and no secret: each new one's
+		// failure is announced once.
+		reason = "fetched as " + key.ua + ": " + reason
 		have := "the egress has no servers yet"
 		if cached {
 			have = "the servers fetched before stay"

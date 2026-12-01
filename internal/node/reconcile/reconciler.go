@@ -947,13 +947,14 @@ func (p *pass) reportEgress(id string, pl *egressPlan, phase, reason, failedVers
 
 // egressFailStatus reports an egress whose desired instance could not be
 // started: as serving when an older generation still serves it, as failed
-// otherwise, with the version that was wanted.
-func (p *pass) egressFailStatus(id string, pl *egressPlan, rec state.EgressRecord, reason string) {
+// otherwise, with failedVersion, the version that was tried ("" when the plan
+// failed and no binary was tried).
+func (p *pass) egressFailStatus(id string, pl *egressPlan, rec state.EgressRecord, reason, failedVersion string) {
 	phase := egressPhaseFailed
 	if rec.Generation > 0 {
 		phase = egressPhaseServing
 	}
-	p.reportEgress(id, pl, phase, reason, pl.version)
+	p.reportEgress(id, pl, phase, reason, failedVersion)
 }
 
 // EgressReason returns why the desired instance of the egress id could not be

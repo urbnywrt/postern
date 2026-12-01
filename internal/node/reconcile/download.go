@@ -150,7 +150,7 @@ func (r *Reconciler) download(ctx context.Context, ref artifacts.Ref, raw string
 	if err != nil {
 		return errors.New("the url does not parse")
 	}
-	req.Header.Set("User-Agent", "postern-node/"+cmp.Or(r.Version, "dev"))
+	req.Header.Set("User-Agent", r.agentUserAgent())
 	resp, err := r.downloadClient().Do(req)
 	if err != nil {
 		var ue *url.Error

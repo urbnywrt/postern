@@ -140,12 +140,12 @@ func checkProviderStep(t *testing.T, nodes ProviderNodes, reps ...proxies.Egress
 
 const noSubscription = "the subscription has not been fetched yet"
 
-// An egress that had no working instance (a subscription never fetched)
-// neither fails nor holds the step.
+// An egress that had no serving instance and tried no binary (a subscription
+// never fetched) neither fails nor holds the step.
 func TestProviderStepSkipsAnEgressWithNoInstance(t *testing.T) {
 	done, err := checkProviderStep(t, twoEgresses,
 		proxies.EgressReport{EgressID: "w", Provider: proxies.EngineXray, Phase: phaseServing, Version: xrayTo, Generation: 5, ReportGeneration: 3},
-		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, FailedVersion: xrayTo, Reason: noSubscription, ReportGeneration: 3})
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, Generation: 0, FailedVersion: "", Reason: noSubscription, ReportGeneration: 3})
 	if !done || err != nil {
 		t.Fatalf("Check = %v, %v; want done", done, err)
 	}
@@ -153,9 +153,30 @@ func TestProviderStepSkipsAnEgressWithNoInstance(t *testing.T) {
 
 func TestProviderStepDoneWhenEveryEgressHasNoInstance(t *testing.T) {
 	done, err := checkProviderStep(t, trafficEgresses{"s": proxies.EngineXray},
-		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, FailedVersion: xrayTo, Reason: noSubscription, ReportGeneration: 3})
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, Generation: 0, FailedVersion: "", Reason: noSubscription, ReportGeneration: 3})
 	if !done || err != nil {
 		t.Fatalf("Check = %v, %v; want done", done, err)
+	}
+}
+
+// An egress with no serving instance whose failure is of another version than
+// the target is not the target's doing: skipped too.
+func TestProviderStepSkipsAnEgressWithNoInstanceThatFailedAnotherVersion(t *testing.T) {
+	done, err := checkProviderStep(t, trafficEgresses{"s": proxies.EngineXray},
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, Generation: 0, FailedVersion: xrayFrom, Reason: "it broke", ReportGeneration: 3})
+	if !done || err != nil {
+		t.Fatalf("Check = %v, %v; want done", done, err)
+	}
+}
+
+// An egress whose container was lost has no generation; a start of the target
+// for it that failed still fails the step.
+func TestProviderStepFailsOnALostEgressThatFailsTheTarget(t *testing.T) {
+	done, err := checkProviderStep(t, twoEgresses,
+		proxies.EgressReport{EgressID: "w", Provider: proxies.EngineXray, Phase: phaseServing, Version: xrayTo, Generation: 5, ReportGeneration: 3},
+		proxies.EgressReport{EgressID: "s", Provider: proxies.EngineXray, Phase: phaseFailed, Generation: 0, FailedVersion: xrayTo, Reason: "the trial of the binary failed", ReportGeneration: 3})
+	if done || err == nil || !strings.Contains(err.Error(), "egress s") {
+		t.Fatalf("Check = %v, %v; want an error naming egress s", done, err)
 	}
 }
 

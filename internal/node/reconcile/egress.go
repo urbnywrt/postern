@@ -292,7 +292,8 @@ func (p *pass) convergeEgress(id string, e *nodev1.Egress) error {
 		} else {
 			p.egressProblem(id, "plan", pl.err.Error())
 		}
-		p.egressFailStatus(id, pl, rec, pl.err.Error())
+		// No binary of any version was tried: no failed_version.
+		p.egressFailStatus(id, pl, rec, pl.err.Error(), "")
 		return nil
 	}
 	if rec.Generation > 0 && rec.Hash == pl.hash {
@@ -309,7 +310,7 @@ func (p *pass) convergeEgress(id string, e *nodev1.Egress) error {
 		if f.hash != pl.hash {
 			delete(p.r.egressFailures, id) // another target: tried at once
 		} else if p.r.now().Before(f.at.Add(orDefault(p.r.retryAfter, defaultRetryAfter))) {
-			p.egressFailStatus(id, pl, rec, f.reason)
+			p.egressFailStatus(id, pl, rec, f.reason, pl.version)
 			return nil
 		}
 	}
@@ -324,7 +325,7 @@ func (p *pass) convergeEgress(id string, e *nodev1.Egress) error {
 			p.r.event(v.event(), v.severity(), "", fmt.Sprintf("egress %s: %s", id, reason),
 				map[string]string{"egress": id, "step": "artifact", "engine": pl.provider, "version": pl.version, "arch": p.r.Arch})
 		}
-		p.egressFailStatus(id, pl, rec, v.reason)
+		p.egressFailStatus(id, pl, rec, v.reason, pl.version)
 		return nil
 	}
 	return p.egressBlueGreen(id, pl, rec)
@@ -669,7 +670,7 @@ func (p *pass) egressBlueGreen(id string, pl *egressPlan, rec state.EgressRecord
 			verb = "could not start, generation " + genString(rec.Generation) + " keeps serving"
 		}
 		p.egressProblem(id, "start", fmt.Sprintf("generation %d %s: %v", gen, verb, err))
-		p.egressFailStatus(id, pl, rec, err.Error())
+		p.egressFailStatus(id, pl, rec, err.Error(), pl.version)
 	}
 
 	in := providers.Instance{
