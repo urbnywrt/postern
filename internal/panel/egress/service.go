@@ -7,8 +7,9 @@
 // Every change goes through proxies.Service.MutateEgresses, which judges it by
 // the desired state of every node that it changes, the node's own rules and its
 // capabilities, writes it, and raises the generations of those nodes. A change
-// that changes no state of a node (a name, an egress that no chain in use has)
-// raises none.
+// that changes no state of a node (a name, an egress that neither a chain in
+// use nor the check chain of a node has) raises none. A node whose check
+// chain only it changes is raised, but runs no change hooks.
 //
 // The parameters of an egress are sealed in the database with the AAD
 // egress:<id> (proxies.SealEgressParams) and never logged, and their secrets

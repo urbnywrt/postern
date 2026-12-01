@@ -884,3 +884,21 @@ func TestManagerTellsTheConnectHookBeforeTheState(t *testing.T) {
 		t.Errorf("steps = %v, want the hook before the state", got)
 	}
 }
+
+// The log of a new state tells the addresses of the panel only when they are
+// why: a new capability says nothing of them.
+func TestRestateLogsWhatTheReasonConcerns(t *testing.T) {
+	n := &store.Node{PanelAddrs: []string{"192.0.2.1"}}
+	for _, tc := range []struct {
+		why  string
+		want bool
+	}{
+		{restateWhy(&store.Node{}, n), true},
+		{"the node now reports " + capEgressCheckAll, false},
+	} {
+		attrs := restateLogAttrs(n, tc.why, 7)
+		if got := slices.Contains(attrs, any("panel_addrs")); got != tc.want {
+			t.Errorf("%q: panel_addrs in %v is %v, want %v", tc.why, attrs, got, tc.want)
+		}
+	}
+}

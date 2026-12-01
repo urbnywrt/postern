@@ -535,7 +535,8 @@ export const RefreshSubscriptionRequestSchema: GenMessage<RefreshSubscriptionReq
 export type RefreshSubscriptionResponse = Message<"postern.panel.v1.RefreshSubscriptionResponse"> & {
   /**
    * node_ids are the nodes that were asked to fetch it: those that have it in
-   * their states. None when no chain that a node uses has it.
+   * their states, in a chain that they use or in their check chain. None when
+   * no node has it in its state.
    *
    * @generated from field: repeated string node_ids = 1;
    */

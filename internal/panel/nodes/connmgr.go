@@ -334,10 +334,19 @@ func (m *Manager) restate(ctx context.Context, log *slog.Logger, n *store.Node, 
 	case err != nil:
 		return nil, fmt.Errorf("raise the generation after %s: %w", why, err)
 	}
-	log.Info(why+"; the node gets a new state", "panel_addrs", n.PanelAddrs, "generation", gen)
+	log.Info(why+"; the node gets a new state", restateLogAttrs(n, why, gen)...)
 	next := *n
 	next.DesiredGeneration = gen
 	return &next, nil
+}
+
+// restateLogAttrs are the attributes of the log of a new state of node n:
+// its generation, and the addresses of the panel only when they are why.
+func restateLogAttrs(n *store.Node, why string, gen uint64) []any {
+	if why == whyPanelAddrs {
+		return []any{"panel_addrs", n.PanelAddrs, "generation", gen}
+	}
+	return []any{"generation", gen}
 }
 
 // SetBackoff sets the shortest and the longest wait before the manager
@@ -1487,13 +1496,16 @@ func takeInfo(n *store.Node, info *nodev1.GetInfoResponse) (changed, restate boo
 // (a test pins the two equal).
 const capEgressCheckAll = "egress-check-all"
 
+// whyPanelAddrs is restateWhy of a node whose addresses of the panel changed.
+const whyPanelAddrs = "the node sees the panel come from another address"
+
 // restateWhy says why a node needs a new state after its record went from
 // before to after, "" when it does not: its state holds the addresses of the
 // panel (NodeSettings.probe_sources), and a check chain only while the node
 // reports egress-check-all.
 func restateWhy(before, after *store.Node) string {
 	if !slices.Equal(before.PanelAddrs, after.PanelAddrs) {
-		return "the node sees the panel come from another address"
+		return whyPanelAddrs
 	}
 	had, has := slices.Contains(before.HostInfo.Capabilities, capEgressCheckAll), slices.Contains(after.HostInfo.Capabilities, capEgressCheckAll)
 	switch {
