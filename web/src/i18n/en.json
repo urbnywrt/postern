@@ -783,7 +783,7 @@
       "selectName": "Servers whose name contains a text",
       "selectText": "Text in the name",
       "userAgent": "User-Agent",
-      "userAgentHint": "The User-Agent a node fetches the subscription with. Empty: postern-node/<version>. Set it when the subscription panel gives the list of links to known clients only.",
+      "userAgentHint": "The User-Agent a node fetches the subscription with. Empty: postern-node/<version>. Set it when the subscription panel gives the list of links to known clients only. Nodes with an agent older than v1.0.3 ignore it.",
       "userAgentInvalid": "Up to 256 characters: Latin letters, digits and punctuation, no line breaks.",
       "warpHint": "The node registers a WARP device of its own: there is nothing to set.",
       "country": "Exit country",

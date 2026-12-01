@@ -470,12 +470,13 @@ and gives the edge those ports as the members of the chains. A change of what an
 makes a new generation beside the old one; the old one is removed two minutes after the edge
 has the new ports.
 
-- A subscription is fetched when its egress needs it, when the panel asks for a refresh, and
-  then every six hours: by the node itself first, then through the first three members of the
-  node's default chain that are up, 15 s each and a minute in all; a newer desired state cuts
-  a fetch short. The last one that could be read stays in
-  `data/instances/egr-<id>/subscription.txt` and is used while a fetch fails, which is tried
-  again ten minutes later. An egress has 64 members at most, those the provider can take.
+- A subscription is fetched when its egress needs it, when the panel asks for a refresh, when
+  the User-Agent it is fetched with changes (also after an agent update), and then every six
+  hours. The node sends the User-Agent `postern-node/<version>`, or the egress's own. It is
+  fetched by the node itself first, then through the first three members of the node's
+  default chain that are up, 15 s each and a minute in all; a newer desired state cuts a fetch
+  short. The last one that could be read stays in `data/instances/egr-<id>/subscription.txt`
+  and is used while a fetch fails, which is tried again ten minutes later. An egress has 64 members at most, those the provider can take.
 - A WARP egress registers a device with Cloudflare once and keeps its account in
   `data/state/egress/<id>/warp-account.json`, which no container mounts. Once no chain in use
   takes the egress and its last generation has drained, the device is deleted, and then the
