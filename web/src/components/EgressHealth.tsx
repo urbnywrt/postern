@@ -66,6 +66,11 @@ export function EgressHealth({ nodeId }: { nodeId: string }) {
             </Text>
           ) : (
             <Stack gap="md">
+              {data.reportedUnix === 0n ? (
+                <Text size="sm" c="dimmed">
+                  {t("egressHealth.empty")}
+                </Text>
+              ) : null}
               {data.chains.length > 0 ? (
                 <Stack gap={2}>
                   {data.chains.map((chain) => (
@@ -276,10 +281,10 @@ function EgressState({ egress }: { egress: NodeEgress }) {
       </Stack>
     );
   }
-  if (egress.instancePhase === "starting") {
+  if (egress.instancePhase === "starting" || egress.instancePhase === "draining") {
     return (
       <Badge variant="light" color="gray" miw="max-content">
-        {t("egressHealth.phase.starting")}
+        {t(egress.instancePhase === "starting" ? "egressHealth.phase.starting" : "egressHealth.phase.draining")}
       </Badge>
     );
   }
@@ -291,7 +296,7 @@ function EgressState({ egress }: { egress: NodeEgress }) {
   };
   return (
     <Text size="sm" c="dimmed">
-      {egress.instancePhase || (coverage[egress.coverage] ?? egress.coverage)}
+      {coverage[egress.coverage] ?? egress.coverage}
     </Text>
   );
 }

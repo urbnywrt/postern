@@ -312,4 +312,35 @@ describe("EgressHealth", () => {
     open({});
     expect(await screen.findByText(t("egressHealth.empty"))).toBeInTheDocument();
   });
+
+  it("says when the node has not reported since the panel started, and still shows the egresses", async () => {
+    open({
+      [NODE.id]: {
+        reportedUnix: 0n,
+        egresses: [{ egressId: "eg-warp", egressName: "WARP", egressKind: "warp", coverage: "checked" }],
+      },
+    });
+    expect(await screen.findByText(t("egressHealth.empty"))).toBeInTheDocument();
+    const { count, row } = await egressRows();
+    expect(count).toBe(1);
+    expect(row(0).getByText("WARP")).toBeInTheDocument();
+  });
+
+  it("translates an instance being replaced, and falls back to the coverage for a phase it does not know", async () => {
+    const plain = (egressId: string, init: object) => ({ egressId, egressName: egressId, egressKind: "socks5", ...init });
+    open({
+      [NODE.id]: {
+        reportedUnix: now() - 5n,
+        egresses: [
+          plain("eg-a", { coverage: "checked", instancePhase: "draining" }),
+          plain("eg-b", { coverage: "agent_too_old", instancePhase: "warming" }),
+        ],
+      },
+    });
+    const { row } = await egressRows();
+    expect(row(0).getByText(t("egressHealth.phase.draining"))).toBeInTheDocument();
+    expect(row(0).queryByText("draining")).not.toBeInTheDocument();
+    expect(row(1).getByText(t("egressHealth.coverage.agentTooOld"))).toBeInTheDocument();
+    expect(row(1).queryByText("warming")).not.toBeInTheDocument();
+  });
 });

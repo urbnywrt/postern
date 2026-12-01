@@ -883,6 +883,7 @@
     },
     "phase": {
       "starting": "Запускается",
+      "draining": "Заменяется",
       "failed": "Ошибка"
     },
     "coverage": {
