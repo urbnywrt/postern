@@ -1428,7 +1428,11 @@ EOF
   # shellcheck disable=SC2031 # this is the PATH of the test, not the one of the helper
   msg=$(fetch_with_path "$fakebin:$PATH" "http://127.0.0.1:9/x")
   eq "the real curl refuses an http:// URL itself (status 1)" "exit 1" "$(grep '^exit ' "$FAKE_CURL_LOG")"
-  has "and says that the protocol is not taken" "$msg" 'Protocol "http" not supported'
+  # Older builds of curl say "not supported", newer ones "disabled".
+  case $msg in
+    *'Protocol "http" not supported'* | *'Protocol "http" disabled'*) ok "and says that the protocol is not taken" ;;
+    *) bad "and says that the protocol is not taken" "no refusal of the protocol by curl in [$msg]" ;;
+  esac
   has "and the download is reported as failed" "$msg" "download failed: http://127.0.0.1:9/x"
 
   # A URL with a password in it, which curl tries and cannot connect to.
