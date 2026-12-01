@@ -102,8 +102,11 @@ type EgressServiceClient interface {
 	// RefreshSubscription asks every node that runs a subscription to fetch it
 	// again at once, instead of at its next refresh.
 	RefreshSubscription(context.Context, *connect.Request[v1.RefreshSubscriptionRequest]) (*connect.Response[v1.RefreshSubscriptionResponse], error)
-	// GetNodeEgressHealth returns the health of the members of the chains of a
-	// node, as the node reported it last.
+	// GetNodeEgressHealth returns the health of a node by egress, as the node
+	// reported it last: one row per egress that the node can use, with the
+	// chains of the node that list it and whether the node checks it, and one
+	// line per chain that the node uses, with the egress that it goes out
+	// through now.
 	GetNodeEgressHealth(context.Context, *connect.Request[v1.GetNodeEgressHealthRequest]) (*connect.Response[v1.GetNodeEgressHealthResponse], error)
 	// SetNodeDnsMode sets how the containers of a node resolve names: "doh",
 	// through the DNS forwarder of the edge, which asks DNS-over-HTTPS servers
@@ -261,8 +264,11 @@ type EgressServiceHandler interface {
 	// RefreshSubscription asks every node that runs a subscription to fetch it
 	// again at once, instead of at its next refresh.
 	RefreshSubscription(context.Context, *connect.Request[v1.RefreshSubscriptionRequest]) (*connect.Response[v1.RefreshSubscriptionResponse], error)
-	// GetNodeEgressHealth returns the health of the members of the chains of a
-	// node, as the node reported it last.
+	// GetNodeEgressHealth returns the health of a node by egress, as the node
+	// reported it last: one row per egress that the node can use, with the
+	// chains of the node that list it and whether the node checks it, and one
+	// line per chain that the node uses, with the egress that it goes out
+	// through now.
 	GetNodeEgressHealth(context.Context, *connect.Request[v1.GetNodeEgressHealthRequest]) (*connect.Response[v1.GetNodeEgressHealthResponse], error)
 	// SetNodeDnsMode sets how the containers of a node resolve names: "doh",
 	// through the DNS forwarder of the edge, which asks DNS-over-HTTPS servers

@@ -78,8 +78,11 @@ service EgressService {
   // again at once, instead of at its next refresh.
   rpc RefreshSubscription(RefreshSubscriptionRequest) returns (RefreshSubscriptionResponse);
 
-  // GetNodeEgressHealth returns the health of the members of the chains of a
-  // node, as the node reported it last.
+  // GetNodeEgressHealth returns the health of a node by egress, as the node
+  // reported it last: one row per egress that the node can use, with the
+  // chains of the node that list it and whether the node checks it, and one
+  // line per chain that the node uses, with the egress that it goes out
+  // through now.
   rpc GetNodeEgressHealth(GetNodeEgressHealthRequest) returns (GetNodeEgressHealthResponse);
 
   // SetNodeDnsMode sets how the containers of a node resolve names: "doh",
@@ -264,11 +267,10 @@ message GetNodeEgressHealthRequest {
 }
 
 message GetNodeEgressHealthResponse {
-  // members are the members of the chains of the node, chain by chain, in the
-  // order that the node reported them.
-  repeated EgressMemberHealth members = 1;
-  // reported_unix is when the node reported them, in Unix seconds; 0 when it
-  // has not reported since the panel started.
+  reserved 1;
+  reserved "members";
+  // reported_unix is when the node reported its health, in Unix seconds; 0
+  // when it has not reported since the panel started.
   int64 reported_unix = 2;
   // node_status is the status of the node, as Node.status has it
   // (provisioning, online, offline or error).
@@ -279,45 +281,96 @@ message GetNodeEgressHealthResponse {
   // runs one check for all of its chains: that of its default chain, or else
   // of the first chain that has one; every 30 seconds by default).
   bool stale = 4;
+  // egresses: every egress the node can use, plus the implicit direct
+  // egress of a node without a default chain, in the order to show: the
+  // implicit direct one, the members of the default chain in order, those of
+  // the other chains in use by name, then the rest by name.
+  repeated NodeEgress egresses = 5;
+  // chains: the chains the node uses, its default (or the implicit one) first,
+  // then the others by name.
+  repeated NodeChainUse chains = 6;
 }
 
-// EgressMemberHealth is how a member of a chain of a node is doing. A member is
-// an egress, or one server of an egress that has several (a subscription).
-message EgressMemberHealth {
-  // chain_id is the chain, "default" for the chain that a node without a
-  // default chain of its own has (it goes out directly); chain_name is its
-  // name, empty for that one and for a chain that the panel no longer has.
+// NodeEgress is an egress that a node can use and how it is doing there.
+message NodeEgress {
+  // egress_id is the egress, "direct" for the implicit egress of a node
+  // without a default chain; egress_name is its name, empty for that one.
+  string egress_id = 1;
+  string egress_name = 2;
+  // egress_kind is the kind of the egress, as Egress.kind has it.
+  string egress_kind = 3;
+  // coverage says whether the node checks the egress: checked,
+  // agent_too_old (the agent of the node is older than the check of every
+  // egress), unsupported (the node lacks a capability that the egress needs)
+  // or unusable (the panel cannot open its parameters).
+  string coverage = 4;
+  // instance_phase is the phase of the provider instance of the egress on the
+  // node while it does not serve ("starting", "failed", ...); "" otherwise.
+  // instance_reason is what the node said of it.
+  string instance_phase = 5;
+  string instance_reason = 6;
+  // uses are the chains that the node uses that list the egress.
+  repeated EgressUse uses = 7;
+  // members are the members of the egress, one per member, as the node
+  // reported them; empty when it has not.
+  repeated EgressMemberState members = 8;
+}
+
+// EgressUse is a place of an egress in a chain.
+message EgressUse {
+  // chain_id is the chain, "default" for the implicit chain of a node without
+  // a default chain; chain_name is its name, empty for that one.
   string chain_id = 1;
   string chain_name = 2;
-  // egress_id is the egress, "direct" for the egress of that chain;
-  // egress_name is its name, empty for that one and for an egress that the
-  // panel no longer has.
-  string egress_id = 3;
-  string egress_name = 4;
+  // position is the place of the egress in the chain, from 1.
+  uint32 position = 3;
+}
+
+// EgressMemberState is how a member of an egress is doing on a node. A member
+// is the egress, or one server of an egress that has several (a
+// subscription).
+message EgressMemberState {
   // member names the member within its egress, empty for an egress of one
   // member: a server of a subscription by its key (12 hex digits made of its
   // address, which hold no secret), or "warp", or "psiphon".
-  string member = 5;
+  string member = 1;
   // status is "up", "down" or "unknown" (not checked yet).
-  string status = 6;
+  string status = 2;
   // latency_ms is the time that the last check took to get an answer of a
   // datacenter of Telegram through the member.
-  uint32 latency_ms = 7;
+  uint32 latency_ms = 3;
   // exit_ip is the address that the member goes out from, as the echo
   // services said; empty when it is not known.
-  string exit_ip = 8;
+  string exit_ip = 4;
   // checked_unix is when the member was last checked, in Unix seconds; 0 when
   // the node does not say (a node older than the report). A time more than a
   // minute ahead of the clock of the panel is taken as a minute ahead.
-  int64 checked_unix = 9;
-  // egress_kind is the kind of the egress, as Egress.kind has it: direct for
-  // the egress of the implicit chain, empty for an egress that the panel no
-  // longer has.
-  string egress_kind = 10;
+  int64 checked_unix = 5;
   // stale says that what the member reports says nothing of now: the report
   // is stale, or the member was last checked longer ago than the report may
   // be old (see GetNodeEgressHealthResponse.stale).
-  bool stale = 11;
+  bool stale = 6;
+}
+
+// NodeChainUse is a chain that a node uses.
+message NodeChainUse {
+  // chain_id is the chain, "default" for the implicit chain of a node without
+  // a default chain (it goes out directly); chain_name is its name, empty for
+  // that one.
+  string chain_id = 1;
+  string chain_name = 2;
+  // node_default says that it is the default chain of the node (or the
+  // implicit one).
+  bool node_default = 3;
+  // proxy_names are the proxies of the node that use the chain, sorted:
+  // "name" for its own chain or the default one, "name (scope)" for the chain
+  // of a scope.
+  repeated string proxy_names = 4;
+  // active_egress_id is the egress that the chain goes out through now: the
+  // first member whose status is not down; "" when no member is usable.
+  // active_member is the member of it, as EgressMemberState.member.
+  string active_egress_id = 5;
+  string active_member = 6;
 }
 
 message SetNodeDnsModeRequest {

@@ -494,8 +494,9 @@ func (s *Service) RefreshSubscription(ctx context.Context, req *connect.Request[
 	return connect.NewResponse(&panelv1.RefreshSubscriptionResponse{NodeIds: raised}), nil
 }
 
-// GetNodeEgressHealth returns the health of the members of the chains of a
-// node, with the names of the chains and the egresses.
+// GetNodeEgressHealth returns the health of a node by egress: one row per
+// egress that the node can use, with the chains of the node that list it, and
+// one line per chain that the node uses, with the egress it goes out through.
 func (s *Service) GetNodeEgressHealth(ctx context.Context, req *connect.Request[panelv1.GetNodeEgressHealthRequest]) (*connect.Response[panelv1.GetNodeEgressHealthResponse], error) {
 	if _, err := requireAdmin(ctx); err != nil {
 		return nil, err
@@ -504,13 +505,6 @@ func (s *Service) GetNodeEgressHealth(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, s.readError("node", err)
 	}
-	resp := &panelv1.GetNodeEgressHealthResponse{NodeStatus: n.Status}
-	members, reported, ok := s.ingestor.EgressHealth(n.ID)
-	if !ok {
-		resp.Stale = true // nothing reported since the panel started
-		return connect.NewResponse(resp), nil
-	}
-	resp.ReportedUnix = reported.Unix()
 	cs, err := s.db.ListChains(ctx)
 	if err != nil {
 		return nil, s.fail("could not list the chains", err)
@@ -527,37 +521,28 @@ func (s *Service) GetNodeEgressHealth(ctx context.Context, req *connect.Request[
 	for _, c := range cs {
 		chains[c.ID] = c
 	}
-	egresses := make(map[string]*store.Egress, len(es))
-	for _, e := range es {
-		egresses[e.ID] = e
-	}
+	resp := &panelv1.GetNodeEgressHealthResponse{NodeStatus: n.Status}
 	now := s.now()
 	limit := staleAfter(checkInterval(n, ps, chains))
-	resp.Stale = n.Status != store.NodeStatusOnline || now.Sub(reported) > limit
-	for _, m := range members {
-		// A member of an egress of several is "<egress id>/<member key>".
-		egressID, member, _ := strings.Cut(m.GetMemberKey(), "/")
-		out := &panelv1.EgressMemberHealth{
-			ChainId:     m.GetChainId(),
-			EgressId:    egressID,
-			Member:      member,
-			Status:      m.GetStatus(),
-			LatencyMs:   m.GetLatencyMs(),
-			ExitIp:      m.GetExitIp(),
-			CheckedUnix: m.GetCheckedUnix(),
-			Stale:       resp.Stale || (m.GetCheckedUnix() > 0 && now.Sub(time.Unix(m.GetCheckedUnix(), 0)) > limit),
-		}
-		if c := chains[m.GetChainId()]; c != nil {
-			out.ChainName = c.Name
-		}
-		switch e := egresses[egressID]; {
-		case e != nil:
-			out.EgressName, out.EgressKind = e.Name, e.Kind
-		case egressID == proxies.ImplicitEgressID:
-			out.EgressKind = store.EgressKindDirect
-		}
-		resp.Members = append(resp.Members, out)
+	members, reported, ok := s.ingestor.EgressHealth(n.ID)
+	if ok {
+		resp.ReportedUnix = reported.Unix()
+		resp.Stale = n.Status != store.NodeStatusOnline || now.Sub(reported) > limit
+	} else {
+		resp.Stale = true // nothing reported since the panel started
 	}
+	resp.Egresses, resp.Chains = nodeHealth(nodeHealthInput{
+		node:      n,
+		proxies:   ps,
+		chains:    chains,
+		egresses:  es,
+		params:    func(e *store.Egress) (string, error) { return proxies.OpenEgressParams(s.key, e) },
+		members:   members,
+		instances: s.ingestor.EgressReports(n.ID),
+		now:       now,
+		limit:     limit,
+		stale:     resp.Stale,
+	})
 	return connect.NewResponse(resp), nil
 }
 

@@ -681,8 +681,23 @@ func TestGetNodeEgressHealth(t *testing.T) {
 	e.setDefaultChain(n.ID, c.GetId())
 	e.setStatus(n.ID, store.NodeStatusOnline)
 
+	ps, err := e.db.ListProxies(e.ctx, store.ProxyFilter{NodeID: n.ID})
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("ListProxies = %v, %v", ps, err)
+	}
+	chain := func(active, member string) []*panelv1.NodeChainUse {
+		return []*panelv1.NodeChainUse{{ChainId: c.GetId(), ChainName: "Main", NodeDefault: true,
+			ProxyNames: []string{ps[0].Name}, ActiveEgressId: active, ActiveMember: member}}
+	}
+	row := func(eg *panelv1.Egress, pos uint32, members ...*panelv1.EgressMemberState) *panelv1.NodeEgress {
+		return &panelv1.NodeEgress{EgressId: eg.GetId(), EgressName: eg.GetName(), EgressKind: eg.GetKind(), Coverage: proxies.CoverageChecked,
+			Uses: []*panelv1.EgressUse{{ChainId: c.GetId(), ChainName: "Main", Position: pos}}, Members: members}
+	}
+
+	// Before a report the rows and the chains are there, without members.
 	resp, err := e.egresses.GetNodeEgressHealth(e.ctx, connect.NewRequest(&panelv1.GetNodeEgressHealthRequest{NodeId: n.ID}))
-	before := &panelv1.GetNodeEgressHealthResponse{NodeStatus: store.NodeStatusOnline, Stale: true}
+	before := &panelv1.GetNodeEgressHealthResponse{NodeStatus: store.NodeStatusOnline, Stale: true,
+		Egresses: []*panelv1.NodeEgress{row(sub, 1), row(warp, 2)}, Chains: chain("", "")}
 	if err != nil || !proto.Equal(resp.Msg, before) {
 		t.Fatalf("health before a report = %v, %v; want %v", resp.Msg, err, before)
 	}
@@ -703,14 +718,11 @@ func TestGetNodeEgressHealth(t *testing.T) {
 	want := &panelv1.GetNodeEgressHealthResponse{
 		ReportedUnix: at.Unix(),
 		NodeStatus:   store.NodeStatusOnline,
-		Members: []*panelv1.EgressMemberHealth{
-			{ChainId: c.GetId(), ChainName: "Main", EgressId: sub.GetId(), EgressName: "Subscription", EgressKind: "xray-subscription",
-				Member: "0123456789ab", Status: "up", LatencyMs: 87, ExitIp: "198.51.100.20", CheckedUnix: at.Unix() - 3},
-			{ChainId: c.GetId(), ChainName: "Main", EgressId: warp.GetId(), EgressName: "WARP", EgressKind: "warp",
-				Member: "warp", Status: "down", CheckedUnix: at.Unix() - 3},
-			{ChainId: "default", EgressId: "direct", EgressKind: "direct", Status: "unknown"},
-			{ChainId: "01K6Y0000000000000000000C9", EgressId: "01K6Y0000000000000000000E9", Status: "up"},
+		Egresses: []*panelv1.NodeEgress{
+			row(sub, 1, &panelv1.EgressMemberState{Member: "0123456789ab", Status: "up", LatencyMs: 87, ExitIp: "198.51.100.20", CheckedUnix: at.Unix() - 3}),
+			row(warp, 2, &panelv1.EgressMemberState{Member: "warp", Status: "down", CheckedUnix: at.Unix() - 3}),
 		},
+		Chains: chain(sub.GetId(), "0123456789ab"),
 	}
 	if !proto.Equal(resp.Msg, want) {
 		t.Errorf("GetNodeEgressHealth = %v\nwant %v", resp.Msg, want)
@@ -757,8 +769,10 @@ func TestNodeEgressHealthSaysWhatIsStale(t *testing.T) {
 			t.Fatal(err)
 		}
 		var members []bool
-		for _, m := range resp.Msg.GetMembers() {
-			members = append(members, m.GetStale())
+		for _, r := range resp.Msg.GetEgresses() {
+			for _, m := range r.GetMembers() {
+				members = append(members, m.GetStale())
+			}
 		}
 		return resp.Msg.GetStale(), members
 	}
@@ -768,8 +782,8 @@ func TestNodeEgressHealthSaysWhatIsStale(t *testing.T) {
 
 	// The default checks every 30 s: stale after 120 s.
 	reportAll(now.Add(-10 * time.Second))
-	if stale, members := health(); stale || !slices.Equal(members, []bool{false, true, false}) {
-		t.Errorf("checks every 30 s: report stale %v, members %v; want false, [false true false]", stale, members)
+	if stale, members := health(); stale || !slices.Equal(members, []bool{false, false, true}) {
+		t.Errorf("checks every 30 s: report stale %v, members %v; want false, [false false true]", stale, members)
 	}
 	// Checks every 100 s: stale after 300 s.
 	if _, err := e.chains.UpdateChain(e.ctx, connect.NewRequest(&panelv1.UpdateChainRequest{Id: c.GetId(), Check: &panelv1.ChainCheck{IntervalSeconds: 100}})); err != nil {

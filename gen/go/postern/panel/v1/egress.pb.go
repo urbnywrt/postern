@@ -1095,11 +1095,8 @@ func (x *GetNodeEgressHealthRequest) GetNodeId() string {
 
 type GetNodeEgressHealthResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// members are the members of the chains of the node, chain by chain, in the
-	// order that the node reported them.
-	Members []*EgressMemberHealth `protobuf:"bytes,1,rep,name=members,proto3" json:"members,omitempty"`
-	// reported_unix is when the node reported them, in Unix seconds; 0 when it
-	// has not reported since the panel started.
+	// reported_unix is when the node reported its health, in Unix seconds; 0
+	// when it has not reported since the panel started.
 	ReportedUnix int64 `protobuf:"varint,2,opt,name=reported_unix,json=reportedUnix,proto3" json:"reported_unix,omitempty"`
 	// node_status is the status of the node, as Node.status has it
 	// (provisioning, online, offline or error).
@@ -1109,7 +1106,15 @@ type GetNodeEgressHealthResponse struct {
 	// three intervals of its health checks, and at least 120 seconds (a node
 	// runs one check for all of its chains: that of its default chain, or else
 	// of the first chain that has one; every 30 seconds by default).
-	Stale         bool `protobuf:"varint,4,opt,name=stale,proto3" json:"stale,omitempty"`
+	Stale bool `protobuf:"varint,4,opt,name=stale,proto3" json:"stale,omitempty"`
+	// egresses: every egress the node can use, plus the implicit direct
+	// egress of a node without a default chain, in the order to show: the
+	// implicit direct one, the members of the default chain in order, those of
+	// the other chains in use by name, then the rest by name.
+	Egresses []*NodeEgress `protobuf:"bytes,5,rep,name=egresses,proto3" json:"egresses,omitempty"`
+	// chains: the chains the node uses, its default (or the implicit one) first,
+	// then the others by name.
+	Chains        []*NodeChainUse `protobuf:"bytes,6,rep,name=chains,proto3" json:"chains,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1144,13 +1149,6 @@ func (*GetNodeEgressHealthResponse) Descriptor() ([]byte, []int) {
 	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{17}
 }
 
-func (x *GetNodeEgressHealthResponse) GetMembers() []*EgressMemberHealth {
-	if x != nil {
-		return x.Members
-	}
-	return nil
-}
-
 func (x *GetNodeEgressHealthResponse) GetReportedUnix() int64 {
 	if x != nil {
 		return x.ReportedUnix
@@ -1172,62 +1170,62 @@ func (x *GetNodeEgressHealthResponse) GetStale() bool {
 	return false
 }
 
-// EgressMemberHealth is how a member of a chain of a node is doing. A member is
-// an egress, or one server of an egress that has several (a subscription).
-type EgressMemberHealth struct {
+func (x *GetNodeEgressHealthResponse) GetEgresses() []*NodeEgress {
+	if x != nil {
+		return x.Egresses
+	}
+	return nil
+}
+
+func (x *GetNodeEgressHealthResponse) GetChains() []*NodeChainUse {
+	if x != nil {
+		return x.Chains
+	}
+	return nil
+}
+
+// NodeEgress is an egress that a node can use and how it is doing there.
+type NodeEgress struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// chain_id is the chain, "default" for the chain that a node without a
-	// default chain of its own has (it goes out directly); chain_name is its
-	// name, empty for that one and for a chain that the panel no longer has.
-	ChainId   string `protobuf:"bytes,1,opt,name=chain_id,json=chainId,proto3" json:"chain_id,omitempty"`
-	ChainName string `protobuf:"bytes,2,opt,name=chain_name,json=chainName,proto3" json:"chain_name,omitempty"`
-	// egress_id is the egress, "direct" for the egress of that chain;
-	// egress_name is its name, empty for that one and for an egress that the
-	// panel no longer has.
-	EgressId   string `protobuf:"bytes,3,opt,name=egress_id,json=egressId,proto3" json:"egress_id,omitempty"`
-	EgressName string `protobuf:"bytes,4,opt,name=egress_name,json=egressName,proto3" json:"egress_name,omitempty"`
-	// member names the member within its egress, empty for an egress of one
-	// member: a server of a subscription by its key (12 hex digits made of its
-	// address, which hold no secret), or "warp", or "psiphon".
-	Member string `protobuf:"bytes,5,opt,name=member,proto3" json:"member,omitempty"`
-	// status is "up", "down" or "unknown" (not checked yet).
-	Status string `protobuf:"bytes,6,opt,name=status,proto3" json:"status,omitempty"`
-	// latency_ms is the time that the last check took to get an answer of a
-	// datacenter of Telegram through the member.
-	LatencyMs uint32 `protobuf:"varint,7,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
-	// exit_ip is the address that the member goes out from, as the echo
-	// services said; empty when it is not known.
-	ExitIp string `protobuf:"bytes,8,opt,name=exit_ip,json=exitIp,proto3" json:"exit_ip,omitempty"`
-	// checked_unix is when the member was last checked, in Unix seconds; 0 when
-	// the node does not say (a node older than the report). A time more than a
-	// minute ahead of the clock of the panel is taken as a minute ahead.
-	CheckedUnix int64 `protobuf:"varint,9,opt,name=checked_unix,json=checkedUnix,proto3" json:"checked_unix,omitempty"`
-	// egress_kind is the kind of the egress, as Egress.kind has it: direct for
-	// the egress of the implicit chain, empty for an egress that the panel no
-	// longer has.
-	EgressKind string `protobuf:"bytes,10,opt,name=egress_kind,json=egressKind,proto3" json:"egress_kind,omitempty"`
-	// stale says that what the member reports says nothing of now: the report
-	// is stale, or the member was last checked longer ago than the report may
-	// be old (see GetNodeEgressHealthResponse.stale).
-	Stale         bool `protobuf:"varint,11,opt,name=stale,proto3" json:"stale,omitempty"`
+	// egress_id is the egress, "direct" for the implicit egress of a node
+	// without a default chain; egress_name is its name, empty for that one.
+	EgressId   string `protobuf:"bytes,1,opt,name=egress_id,json=egressId,proto3" json:"egress_id,omitempty"`
+	EgressName string `protobuf:"bytes,2,opt,name=egress_name,json=egressName,proto3" json:"egress_name,omitempty"`
+	// egress_kind is the kind of the egress, as Egress.kind has it.
+	EgressKind string `protobuf:"bytes,3,opt,name=egress_kind,json=egressKind,proto3" json:"egress_kind,omitempty"`
+	// coverage says whether the node checks the egress: checked,
+	// agent_too_old (the agent of the node is older than the check of every
+	// egress), unsupported (the node lacks a capability that the egress needs)
+	// or unusable (the panel cannot open its parameters).
+	Coverage string `protobuf:"bytes,4,opt,name=coverage,proto3" json:"coverage,omitempty"`
+	// instance_phase is the phase of the provider instance of the egress on the
+	// node while it does not serve ("starting", "failed", ...); "" otherwise.
+	// instance_reason is what the node said of it.
+	InstancePhase  string `protobuf:"bytes,5,opt,name=instance_phase,json=instancePhase,proto3" json:"instance_phase,omitempty"`
+	InstanceReason string `protobuf:"bytes,6,opt,name=instance_reason,json=instanceReason,proto3" json:"instance_reason,omitempty"`
+	// uses are the chains that the node uses that list the egress.
+	Uses []*EgressUse `protobuf:"bytes,7,rep,name=uses,proto3" json:"uses,omitempty"`
+	// members are the members of the egress, one per member, as the node
+	// reported them; empty when it has not.
+	Members       []*EgressMemberState `protobuf:"bytes,8,rep,name=members,proto3" json:"members,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *EgressMemberHealth) Reset() {
-	*x = EgressMemberHealth{}
+func (x *NodeEgress) Reset() {
+	*x = NodeEgress{}
 	mi := &file_postern_panel_v1_egress_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *EgressMemberHealth) String() string {
+func (x *NodeEgress) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*EgressMemberHealth) ProtoMessage() {}
+func (*NodeEgress) ProtoMessage() {}
 
-func (x *EgressMemberHealth) ProtoReflect() protoreflect.Message {
+func (x *NodeEgress) ProtoReflect() protoreflect.Message {
 	mi := &file_postern_panel_v1_egress_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -1239,86 +1237,326 @@ func (x *EgressMemberHealth) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use EgressMemberHealth.ProtoReflect.Descriptor instead.
-func (*EgressMemberHealth) Descriptor() ([]byte, []int) {
+// Deprecated: Use NodeEgress.ProtoReflect.Descriptor instead.
+func (*NodeEgress) Descriptor() ([]byte, []int) {
 	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{18}
 }
 
-func (x *EgressMemberHealth) GetChainId() string {
-	if x != nil {
-		return x.ChainId
-	}
-	return ""
-}
-
-func (x *EgressMemberHealth) GetChainName() string {
-	if x != nil {
-		return x.ChainName
-	}
-	return ""
-}
-
-func (x *EgressMemberHealth) GetEgressId() string {
+func (x *NodeEgress) GetEgressId() string {
 	if x != nil {
 		return x.EgressId
 	}
 	return ""
 }
 
-func (x *EgressMemberHealth) GetEgressName() string {
+func (x *NodeEgress) GetEgressName() string {
 	if x != nil {
 		return x.EgressName
 	}
 	return ""
 }
 
-func (x *EgressMemberHealth) GetMember() string {
-	if x != nil {
-		return x.Member
-	}
-	return ""
-}
-
-func (x *EgressMemberHealth) GetStatus() string {
-	if x != nil {
-		return x.Status
-	}
-	return ""
-}
-
-func (x *EgressMemberHealth) GetLatencyMs() uint32 {
-	if x != nil {
-		return x.LatencyMs
-	}
-	return 0
-}
-
-func (x *EgressMemberHealth) GetExitIp() string {
-	if x != nil {
-		return x.ExitIp
-	}
-	return ""
-}
-
-func (x *EgressMemberHealth) GetCheckedUnix() int64 {
-	if x != nil {
-		return x.CheckedUnix
-	}
-	return 0
-}
-
-func (x *EgressMemberHealth) GetEgressKind() string {
+func (x *NodeEgress) GetEgressKind() string {
 	if x != nil {
 		return x.EgressKind
 	}
 	return ""
 }
 
-func (x *EgressMemberHealth) GetStale() bool {
+func (x *NodeEgress) GetCoverage() string {
+	if x != nil {
+		return x.Coverage
+	}
+	return ""
+}
+
+func (x *NodeEgress) GetInstancePhase() string {
+	if x != nil {
+		return x.InstancePhase
+	}
+	return ""
+}
+
+func (x *NodeEgress) GetInstanceReason() string {
+	if x != nil {
+		return x.InstanceReason
+	}
+	return ""
+}
+
+func (x *NodeEgress) GetUses() []*EgressUse {
+	if x != nil {
+		return x.Uses
+	}
+	return nil
+}
+
+func (x *NodeEgress) GetMembers() []*EgressMemberState {
+	if x != nil {
+		return x.Members
+	}
+	return nil
+}
+
+// EgressUse is a place of an egress in a chain.
+type EgressUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// chain_id is the chain, "default" for the implicit chain of a node without
+	// a default chain; chain_name is its name, empty for that one.
+	ChainId   string `protobuf:"bytes,1,opt,name=chain_id,json=chainId,proto3" json:"chain_id,omitempty"`
+	ChainName string `protobuf:"bytes,2,opt,name=chain_name,json=chainName,proto3" json:"chain_name,omitempty"`
+	// position is the place of the egress in the chain, from 1.
+	Position      uint32 `protobuf:"varint,3,opt,name=position,proto3" json:"position,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EgressUse) Reset() {
+	*x = EgressUse{}
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EgressUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EgressUse) ProtoMessage() {}
+
+func (x *EgressUse) ProtoReflect() protoreflect.Message {
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EgressUse.ProtoReflect.Descriptor instead.
+func (*EgressUse) Descriptor() ([]byte, []int) {
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *EgressUse) GetChainId() string {
+	if x != nil {
+		return x.ChainId
+	}
+	return ""
+}
+
+func (x *EgressUse) GetChainName() string {
+	if x != nil {
+		return x.ChainName
+	}
+	return ""
+}
+
+func (x *EgressUse) GetPosition() uint32 {
+	if x != nil {
+		return x.Position
+	}
+	return 0
+}
+
+// EgressMemberState is how a member of an egress is doing on a node. A member
+// is the egress, or one server of an egress that has several (a
+// subscription).
+type EgressMemberState struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// member names the member within its egress, empty for an egress of one
+	// member: a server of a subscription by its key (12 hex digits made of its
+	// address, which hold no secret), or "warp", or "psiphon".
+	Member string `protobuf:"bytes,1,opt,name=member,proto3" json:"member,omitempty"`
+	// status is "up", "down" or "unknown" (not checked yet).
+	Status string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	// latency_ms is the time that the last check took to get an answer of a
+	// datacenter of Telegram through the member.
+	LatencyMs uint32 `protobuf:"varint,3,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
+	// exit_ip is the address that the member goes out from, as the echo
+	// services said; empty when it is not known.
+	ExitIp string `protobuf:"bytes,4,opt,name=exit_ip,json=exitIp,proto3" json:"exit_ip,omitempty"`
+	// checked_unix is when the member was last checked, in Unix seconds; 0 when
+	// the node does not say (a node older than the report). A time more than a
+	// minute ahead of the clock of the panel is taken as a minute ahead.
+	CheckedUnix int64 `protobuf:"varint,5,opt,name=checked_unix,json=checkedUnix,proto3" json:"checked_unix,omitempty"`
+	// stale says that what the member reports says nothing of now: the report
+	// is stale, or the member was last checked longer ago than the report may
+	// be old (see GetNodeEgressHealthResponse.stale).
+	Stale         bool `protobuf:"varint,6,opt,name=stale,proto3" json:"stale,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EgressMemberState) Reset() {
+	*x = EgressMemberState{}
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EgressMemberState) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EgressMemberState) ProtoMessage() {}
+
+func (x *EgressMemberState) ProtoReflect() protoreflect.Message {
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EgressMemberState.ProtoReflect.Descriptor instead.
+func (*EgressMemberState) Descriptor() ([]byte, []int) {
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *EgressMemberState) GetMember() string {
+	if x != nil {
+		return x.Member
+	}
+	return ""
+}
+
+func (x *EgressMemberState) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *EgressMemberState) GetLatencyMs() uint32 {
+	if x != nil {
+		return x.LatencyMs
+	}
+	return 0
+}
+
+func (x *EgressMemberState) GetExitIp() string {
+	if x != nil {
+		return x.ExitIp
+	}
+	return ""
+}
+
+func (x *EgressMemberState) GetCheckedUnix() int64 {
+	if x != nil {
+		return x.CheckedUnix
+	}
+	return 0
+}
+
+func (x *EgressMemberState) GetStale() bool {
 	if x != nil {
 		return x.Stale
 	}
 	return false
+}
+
+// NodeChainUse is a chain that a node uses.
+type NodeChainUse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// chain_id is the chain, "default" for the implicit chain of a node without
+	// a default chain (it goes out directly); chain_name is its name, empty for
+	// that one.
+	ChainId   string `protobuf:"bytes,1,opt,name=chain_id,json=chainId,proto3" json:"chain_id,omitempty"`
+	ChainName string `protobuf:"bytes,2,opt,name=chain_name,json=chainName,proto3" json:"chain_name,omitempty"`
+	// node_default says that it is the default chain of the node (or the
+	// implicit one).
+	NodeDefault bool `protobuf:"varint,3,opt,name=node_default,json=nodeDefault,proto3" json:"node_default,omitempty"`
+	// proxy_names are the proxies of the node that use the chain, sorted:
+	// "name" for its own chain or the default one, "name (scope)" for the chain
+	// of a scope.
+	ProxyNames []string `protobuf:"bytes,4,rep,name=proxy_names,json=proxyNames,proto3" json:"proxy_names,omitempty"`
+	// active_egress_id is the egress that the chain goes out through now: the
+	// first member whose status is not down; "" when no member is usable.
+	// active_member is the member of it, as EgressMemberState.member.
+	ActiveEgressId string `protobuf:"bytes,5,opt,name=active_egress_id,json=activeEgressId,proto3" json:"active_egress_id,omitempty"`
+	ActiveMember   string `protobuf:"bytes,6,opt,name=active_member,json=activeMember,proto3" json:"active_member,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *NodeChainUse) Reset() {
+	*x = NodeChainUse{}
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeChainUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeChainUse) ProtoMessage() {}
+
+func (x *NodeChainUse) ProtoReflect() protoreflect.Message {
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeChainUse.ProtoReflect.Descriptor instead.
+func (*NodeChainUse) Descriptor() ([]byte, []int) {
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *NodeChainUse) GetChainId() string {
+	if x != nil {
+		return x.ChainId
+	}
+	return ""
+}
+
+func (x *NodeChainUse) GetChainName() string {
+	if x != nil {
+		return x.ChainName
+	}
+	return ""
+}
+
+func (x *NodeChainUse) GetNodeDefault() bool {
+	if x != nil {
+		return x.NodeDefault
+	}
+	return false
+}
+
+func (x *NodeChainUse) GetProxyNames() []string {
+	if x != nil {
+		return x.ProxyNames
+	}
+	return nil
+}
+
+func (x *NodeChainUse) GetActiveEgressId() string {
+	if x != nil {
+		return x.ActiveEgressId
+	}
+	return ""
+}
+
+func (x *NodeChainUse) GetActiveMember() string {
+	if x != nil {
+		return x.ActiveMember
+	}
+	return ""
 }
 
 type SetNodeDnsModeRequest struct {
@@ -1332,7 +1570,7 @@ type SetNodeDnsModeRequest struct {
 
 func (x *SetNodeDnsModeRequest) Reset() {
 	*x = SetNodeDnsModeRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[19]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1344,7 +1582,7 @@ func (x *SetNodeDnsModeRequest) String() string {
 func (*SetNodeDnsModeRequest) ProtoMessage() {}
 
 func (x *SetNodeDnsModeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[19]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1357,7 +1595,7 @@ func (x *SetNodeDnsModeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodeDnsModeRequest.ProtoReflect.Descriptor instead.
 func (*SetNodeDnsModeRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{19}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *SetNodeDnsModeRequest) GetNodeId() string {
@@ -1388,7 +1626,7 @@ type SetNodeDnsModeResponse struct {
 
 func (x *SetNodeDnsModeResponse) Reset() {
 	*x = SetNodeDnsModeResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[20]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1400,7 +1638,7 @@ func (x *SetNodeDnsModeResponse) String() string {
 func (*SetNodeDnsModeResponse) ProtoMessage() {}
 
 func (x *SetNodeDnsModeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[20]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1413,7 +1651,7 @@ func (x *SetNodeDnsModeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodeDnsModeResponse.ProtoReflect.Descriptor instead.
 func (*SetNodeDnsModeResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{20}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SetNodeDnsModeResponse) GetNode() *Node {
@@ -1453,7 +1691,7 @@ type ChainCheck struct {
 
 func (x *ChainCheck) Reset() {
 	*x = ChainCheck{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[21]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1465,7 +1703,7 @@ func (x *ChainCheck) String() string {
 func (*ChainCheck) ProtoMessage() {}
 
 func (x *ChainCheck) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[21]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1478,7 +1716,7 @@ func (x *ChainCheck) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChainCheck.ProtoReflect.Descriptor instead.
 func (*ChainCheck) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{21}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ChainCheck) GetIntervalSeconds() uint32 {
@@ -1540,7 +1778,7 @@ type Chain struct {
 
 func (x *Chain) Reset() {
 	*x = Chain{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[22]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1552,7 +1790,7 @@ func (x *Chain) String() string {
 func (*Chain) ProtoMessage() {}
 
 func (x *Chain) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[22]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1565,7 +1803,7 @@ func (x *Chain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Chain.ProtoReflect.Descriptor instead.
 func (*Chain) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{22}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Chain) GetId() string {
@@ -1642,7 +1880,7 @@ type ListChainsRequest struct {
 
 func (x *ListChainsRequest) Reset() {
 	*x = ListChainsRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[23]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1654,7 +1892,7 @@ func (x *ListChainsRequest) String() string {
 func (*ListChainsRequest) ProtoMessage() {}
 
 func (x *ListChainsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[23]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1667,7 +1905,7 @@ func (x *ListChainsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChainsRequest.ProtoReflect.Descriptor instead.
 func (*ListChainsRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{23}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListChainsRequest) GetNodeId() string {
@@ -1686,7 +1924,7 @@ type ListChainsResponse struct {
 
 func (x *ListChainsResponse) Reset() {
 	*x = ListChainsResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[24]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1698,7 +1936,7 @@ func (x *ListChainsResponse) String() string {
 func (*ListChainsResponse) ProtoMessage() {}
 
 func (x *ListChainsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[24]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1711,7 +1949,7 @@ func (x *ListChainsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListChainsResponse.ProtoReflect.Descriptor instead.
 func (*ListChainsResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{24}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListChainsResponse) GetChains() []*Chain {
@@ -1730,7 +1968,7 @@ type GetChainRequest struct {
 
 func (x *GetChainRequest) Reset() {
 	*x = GetChainRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[25]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +1980,7 @@ func (x *GetChainRequest) String() string {
 func (*GetChainRequest) ProtoMessage() {}
 
 func (x *GetChainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[25]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +1993,7 @@ func (x *GetChainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetChainRequest.ProtoReflect.Descriptor instead.
 func (*GetChainRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{25}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GetChainRequest) GetId() string {
@@ -1774,7 +2012,7 @@ type GetChainResponse struct {
 
 func (x *GetChainResponse) Reset() {
 	*x = GetChainResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[26]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +2024,7 @@ func (x *GetChainResponse) String() string {
 func (*GetChainResponse) ProtoMessage() {}
 
 func (x *GetChainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[26]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +2037,7 @@ func (x *GetChainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetChainResponse.ProtoReflect.Descriptor instead.
 func (*GetChainResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{26}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetChainResponse) GetChain() *Chain {
@@ -1827,7 +2065,7 @@ type CreateChainRequest struct {
 
 func (x *CreateChainRequest) Reset() {
 	*x = CreateChainRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[27]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1839,7 +2077,7 @@ func (x *CreateChainRequest) String() string {
 func (*CreateChainRequest) ProtoMessage() {}
 
 func (x *CreateChainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[27]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1852,7 +2090,7 @@ func (x *CreateChainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChainRequest.ProtoReflect.Descriptor instead.
 func (*CreateChainRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{27}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *CreateChainRequest) GetName() string {
@@ -1892,7 +2130,7 @@ type CreateChainResponse struct {
 
 func (x *CreateChainResponse) Reset() {
 	*x = CreateChainResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[28]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1904,7 +2142,7 @@ func (x *CreateChainResponse) String() string {
 func (*CreateChainResponse) ProtoMessage() {}
 
 func (x *CreateChainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[28]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1917,7 +2155,7 @@ func (x *CreateChainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateChainResponse.ProtoReflect.Descriptor instead.
 func (*CreateChainResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{28}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CreateChainResponse) GetChain() *Chain {
@@ -1937,7 +2175,7 @@ type ChainMembers struct {
 
 func (x *ChainMembers) Reset() {
 	*x = ChainMembers{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[29]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1949,7 +2187,7 @@ func (x *ChainMembers) String() string {
 func (*ChainMembers) ProtoMessage() {}
 
 func (x *ChainMembers) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[29]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1962,7 +2200,7 @@ func (x *ChainMembers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChainMembers.ProtoReflect.Descriptor instead.
 func (*ChainMembers) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{29}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ChainMembers) GetIds() []string {
@@ -1987,7 +2225,7 @@ type UpdateChainRequest struct {
 
 func (x *UpdateChainRequest) Reset() {
 	*x = UpdateChainRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[30]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1999,7 +2237,7 @@ func (x *UpdateChainRequest) String() string {
 func (*UpdateChainRequest) ProtoMessage() {}
 
 func (x *UpdateChainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[30]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2012,7 +2250,7 @@ func (x *UpdateChainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChainRequest.ProtoReflect.Descriptor instead.
 func (*UpdateChainRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{30}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UpdateChainRequest) GetId() string {
@@ -2052,7 +2290,7 @@ type UpdateChainResponse struct {
 
 func (x *UpdateChainResponse) Reset() {
 	*x = UpdateChainResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[31]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2064,7 +2302,7 @@ func (x *UpdateChainResponse) String() string {
 func (*UpdateChainResponse) ProtoMessage() {}
 
 func (x *UpdateChainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[31]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2077,7 +2315,7 @@ func (x *UpdateChainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateChainResponse.ProtoReflect.Descriptor instead.
 func (*UpdateChainResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{31}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *UpdateChainResponse) GetChain() *Chain {
@@ -2096,7 +2334,7 @@ type DeleteChainRequest struct {
 
 func (x *DeleteChainRequest) Reset() {
 	*x = DeleteChainRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[32]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2108,7 +2346,7 @@ func (x *DeleteChainRequest) String() string {
 func (*DeleteChainRequest) ProtoMessage() {}
 
 func (x *DeleteChainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[32]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2121,7 +2359,7 @@ func (x *DeleteChainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChainRequest.ProtoReflect.Descriptor instead.
 func (*DeleteChainRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{32}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DeleteChainRequest) GetId() string {
@@ -2139,7 +2377,7 @@ type DeleteChainResponse struct {
 
 func (x *DeleteChainResponse) Reset() {
 	*x = DeleteChainResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[33]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2151,7 +2389,7 @@ func (x *DeleteChainResponse) String() string {
 func (*DeleteChainResponse) ProtoMessage() {}
 
 func (x *DeleteChainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[33]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2164,7 +2402,7 @@ func (x *DeleteChainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteChainResponse.ProtoReflect.Descriptor instead.
 func (*DeleteChainResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{33}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{36}
 }
 
 type SetNodeDefaultChainRequest struct {
@@ -2179,7 +2417,7 @@ type SetNodeDefaultChainRequest struct {
 
 func (x *SetNodeDefaultChainRequest) Reset() {
 	*x = SetNodeDefaultChainRequest{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[34]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2191,7 +2429,7 @@ func (x *SetNodeDefaultChainRequest) String() string {
 func (*SetNodeDefaultChainRequest) ProtoMessage() {}
 
 func (x *SetNodeDefaultChainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[34]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2204,7 +2442,7 @@ func (x *SetNodeDefaultChainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodeDefaultChainRequest.ProtoReflect.Descriptor instead.
 func (*SetNodeDefaultChainRequest) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{34}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SetNodeDefaultChainRequest) GetNodeId() string {
@@ -2235,7 +2473,7 @@ type SetNodeDefaultChainResponse struct {
 
 func (x *SetNodeDefaultChainResponse) Reset() {
 	*x = SetNodeDefaultChainResponse{}
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[35]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2247,7 +2485,7 @@ func (x *SetNodeDefaultChainResponse) String() string {
 func (*SetNodeDefaultChainResponse) ProtoMessage() {}
 
 func (x *SetNodeDefaultChainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_postern_panel_v1_egress_proto_msgTypes[35]
+	mi := &file_postern_panel_v1_egress_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2260,7 +2498,7 @@ func (x *SetNodeDefaultChainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetNodeDefaultChainResponse.ProtoReflect.Descriptor instead.
 func (*SetNodeDefaultChainResponse) Descriptor() ([]byte, []int) {
-	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{35}
+	return file_postern_panel_v1_egress_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SetNodeDefaultChainResponse) GetNode() *Node {
@@ -2353,30 +2591,48 @@ const file_postern_panel_v1_egress_proto_rawDesc = "" +
 	"\x1bRefreshSubscriptionResponse\x12\x19\n" +
 	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\"5\n" +
 	"\x1aGetNodeEgressHealthRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xb9\x01\n" +
-	"\x1bGetNodeEgressHealthResponse\x12>\n" +
-	"\amembers\x18\x01 \x03(\v2$.postern.panel.v1.EgressMemberHealthR\amembers\x12#\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xfa\x01\n" +
+	"\x1bGetNodeEgressHealthResponse\x12#\n" +
 	"\rreported_unix\x18\x02 \x01(\x03R\freportedUnix\x12\x1f\n" +
 	"\vnode_status\x18\x03 \x01(\tR\n" +
 	"nodeStatus\x12\x14\n" +
-	"\x05stale\x18\x04 \x01(\bR\x05stale\"\xce\x02\n" +
-	"\x12EgressMemberHealth\x12\x19\n" +
+	"\x05stale\x18\x04 \x01(\bR\x05stale\x128\n" +
+	"\begresses\x18\x05 \x03(\v2\x1c.postern.panel.v1.NodeEgressR\begresses\x126\n" +
+	"\x06chains\x18\x06 \x03(\v2\x1e.postern.panel.v1.NodeChainUseR\x06chainsJ\x04\b\x01\x10\x02R\amembers\"\xc7\x02\n" +
+	"\n" +
+	"NodeEgress\x12\x1b\n" +
+	"\tegress_id\x18\x01 \x01(\tR\begressId\x12\x1f\n" +
+	"\vegress_name\x18\x02 \x01(\tR\n" +
+	"egressName\x12\x1f\n" +
+	"\vegress_kind\x18\x03 \x01(\tR\n" +
+	"egressKind\x12\x1a\n" +
+	"\bcoverage\x18\x04 \x01(\tR\bcoverage\x12%\n" +
+	"\x0einstance_phase\x18\x05 \x01(\tR\rinstancePhase\x12'\n" +
+	"\x0finstance_reason\x18\x06 \x01(\tR\x0einstanceReason\x12/\n" +
+	"\x04uses\x18\a \x03(\v2\x1b.postern.panel.v1.EgressUseR\x04uses\x12=\n" +
+	"\amembers\x18\b \x03(\v2#.postern.panel.v1.EgressMemberStateR\amembers\"a\n" +
+	"\tEgressUse\x12\x19\n" +
 	"\bchain_id\x18\x01 \x01(\tR\achainId\x12\x1d\n" +
 	"\n" +
-	"chain_name\x18\x02 \x01(\tR\tchainName\x12\x1b\n" +
-	"\tegress_id\x18\x03 \x01(\tR\begressId\x12\x1f\n" +
-	"\vegress_name\x18\x04 \x01(\tR\n" +
-	"egressName\x12\x16\n" +
-	"\x06member\x18\x05 \x01(\tR\x06member\x12\x16\n" +
-	"\x06status\x18\x06 \x01(\tR\x06status\x12\x1d\n" +
+	"chain_name\x18\x02 \x01(\tR\tchainName\x12\x1a\n" +
+	"\bposition\x18\x03 \x01(\rR\bposition\"\xb4\x01\n" +
+	"\x11EgressMemberState\x12\x16\n" +
+	"\x06member\x18\x01 \x01(\tR\x06member\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1d\n" +
 	"\n" +
-	"latency_ms\x18\a \x01(\rR\tlatencyMs\x12\x17\n" +
-	"\aexit_ip\x18\b \x01(\tR\x06exitIp\x12!\n" +
-	"\fchecked_unix\x18\t \x01(\x03R\vcheckedUnix\x12\x1f\n" +
-	"\vegress_kind\x18\n" +
-	" \x01(\tR\n" +
-	"egressKind\x12\x14\n" +
-	"\x05stale\x18\v \x01(\bR\x05stale\"K\n" +
+	"latency_ms\x18\x03 \x01(\rR\tlatencyMs\x12\x17\n" +
+	"\aexit_ip\x18\x04 \x01(\tR\x06exitIp\x12!\n" +
+	"\fchecked_unix\x18\x05 \x01(\x03R\vcheckedUnix\x12\x14\n" +
+	"\x05stale\x18\x06 \x01(\bR\x05stale\"\xdb\x01\n" +
+	"\fNodeChainUse\x12\x19\n" +
+	"\bchain_id\x18\x01 \x01(\tR\achainId\x12\x1d\n" +
+	"\n" +
+	"chain_name\x18\x02 \x01(\tR\tchainName\x12!\n" +
+	"\fnode_default\x18\x03 \x01(\bR\vnodeDefault\x12\x1f\n" +
+	"\vproxy_names\x18\x04 \x03(\tR\n" +
+	"proxyNames\x12(\n" +
+	"\x10active_egress_id\x18\x05 \x01(\tR\x0eactiveEgressId\x12#\n" +
+	"\ractive_member\x18\x06 \x01(\tR\factiveMember\"K\n" +
 	"\x15SetNodeDnsModeRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x19\n" +
 	"\bdns_mode\x18\x02 \x01(\tR\adnsMode\"h\n" +
@@ -2468,7 +2724,7 @@ func file_postern_panel_v1_egress_proto_rawDescGZIP() []byte {
 	return file_postern_panel_v1_egress_proto_rawDescData
 }
 
-var file_postern_panel_v1_egress_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_postern_panel_v1_egress_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_postern_panel_v1_egress_proto_goTypes = []any{
 	(*EgressParams)(nil),                // 0: postern.panel.v1.EgressParams
 	(*Egress)(nil),                      // 1: postern.panel.v1.Egress
@@ -2488,26 +2744,29 @@ var file_postern_panel_v1_egress_proto_goTypes = []any{
 	(*RefreshSubscriptionResponse)(nil), // 15: postern.panel.v1.RefreshSubscriptionResponse
 	(*GetNodeEgressHealthRequest)(nil),  // 16: postern.panel.v1.GetNodeEgressHealthRequest
 	(*GetNodeEgressHealthResponse)(nil), // 17: postern.panel.v1.GetNodeEgressHealthResponse
-	(*EgressMemberHealth)(nil),          // 18: postern.panel.v1.EgressMemberHealth
-	(*SetNodeDnsModeRequest)(nil),       // 19: postern.panel.v1.SetNodeDnsModeRequest
-	(*SetNodeDnsModeResponse)(nil),      // 20: postern.panel.v1.SetNodeDnsModeResponse
-	(*ChainCheck)(nil),                  // 21: postern.panel.v1.ChainCheck
-	(*Chain)(nil),                       // 22: postern.panel.v1.Chain
-	(*ListChainsRequest)(nil),           // 23: postern.panel.v1.ListChainsRequest
-	(*ListChainsResponse)(nil),          // 24: postern.panel.v1.ListChainsResponse
-	(*GetChainRequest)(nil),             // 25: postern.panel.v1.GetChainRequest
-	(*GetChainResponse)(nil),            // 26: postern.panel.v1.GetChainResponse
-	(*CreateChainRequest)(nil),          // 27: postern.panel.v1.CreateChainRequest
-	(*CreateChainResponse)(nil),         // 28: postern.panel.v1.CreateChainResponse
-	(*ChainMembers)(nil),                // 29: postern.panel.v1.ChainMembers
-	(*UpdateChainRequest)(nil),          // 30: postern.panel.v1.UpdateChainRequest
-	(*UpdateChainResponse)(nil),         // 31: postern.panel.v1.UpdateChainResponse
-	(*DeleteChainRequest)(nil),          // 32: postern.panel.v1.DeleteChainRequest
-	(*DeleteChainResponse)(nil),         // 33: postern.panel.v1.DeleteChainResponse
-	(*SetNodeDefaultChainRequest)(nil),  // 34: postern.panel.v1.SetNodeDefaultChainRequest
-	(*SetNodeDefaultChainResponse)(nil), // 35: postern.panel.v1.SetNodeDefaultChainResponse
-	nil,                                 // 36: postern.panel.v1.UpdateEgressResponse.BeforeRunIdsEntry
-	(*Node)(nil),                        // 37: postern.panel.v1.Node
+	(*NodeEgress)(nil),                  // 18: postern.panel.v1.NodeEgress
+	(*EgressUse)(nil),                   // 19: postern.panel.v1.EgressUse
+	(*EgressMemberState)(nil),           // 20: postern.panel.v1.EgressMemberState
+	(*NodeChainUse)(nil),                // 21: postern.panel.v1.NodeChainUse
+	(*SetNodeDnsModeRequest)(nil),       // 22: postern.panel.v1.SetNodeDnsModeRequest
+	(*SetNodeDnsModeResponse)(nil),      // 23: postern.panel.v1.SetNodeDnsModeResponse
+	(*ChainCheck)(nil),                  // 24: postern.panel.v1.ChainCheck
+	(*Chain)(nil),                       // 25: postern.panel.v1.Chain
+	(*ListChainsRequest)(nil),           // 26: postern.panel.v1.ListChainsRequest
+	(*ListChainsResponse)(nil),          // 27: postern.panel.v1.ListChainsResponse
+	(*GetChainRequest)(nil),             // 28: postern.panel.v1.GetChainRequest
+	(*GetChainResponse)(nil),            // 29: postern.panel.v1.GetChainResponse
+	(*CreateChainRequest)(nil),          // 30: postern.panel.v1.CreateChainRequest
+	(*CreateChainResponse)(nil),         // 31: postern.panel.v1.CreateChainResponse
+	(*ChainMembers)(nil),                // 32: postern.panel.v1.ChainMembers
+	(*UpdateChainRequest)(nil),          // 33: postern.panel.v1.UpdateChainRequest
+	(*UpdateChainResponse)(nil),         // 34: postern.panel.v1.UpdateChainResponse
+	(*DeleteChainRequest)(nil),          // 35: postern.panel.v1.DeleteChainRequest
+	(*DeleteChainResponse)(nil),         // 36: postern.panel.v1.DeleteChainResponse
+	(*SetNodeDefaultChainRequest)(nil),  // 37: postern.panel.v1.SetNodeDefaultChainRequest
+	(*SetNodeDefaultChainResponse)(nil), // 38: postern.panel.v1.SetNodeDefaultChainResponse
+	nil,                                 // 39: postern.panel.v1.UpdateEgressResponse.BeforeRunIdsEntry
+	(*Node)(nil),                        // 40: postern.panel.v1.Node
 }
 var file_postern_panel_v1_egress_proto_depIdxs = []int32{
 	0,  // 0: postern.panel.v1.Egress.params:type_name -> postern.panel.v1.EgressParams
@@ -2517,54 +2776,57 @@ var file_postern_panel_v1_egress_proto_depIdxs = []int32{
 	1,  // 4: postern.panel.v1.CreateEgressResponse.egress:type_name -> postern.panel.v1.Egress
 	0,  // 5: postern.panel.v1.UpdateEgressRequest.params:type_name -> postern.panel.v1.EgressParams
 	1,  // 6: postern.panel.v1.UpdateEgressResponse.egress:type_name -> postern.panel.v1.Egress
-	36, // 7: postern.panel.v1.UpdateEgressResponse.before_run_ids:type_name -> postern.panel.v1.UpdateEgressResponse.BeforeRunIdsEntry
+	39, // 7: postern.panel.v1.UpdateEgressResponse.before_run_ids:type_name -> postern.panel.v1.UpdateEgressResponse.BeforeRunIdsEntry
 	0,  // 8: postern.panel.v1.ValidateEgressRequest.params:type_name -> postern.panel.v1.EgressParams
-	18, // 9: postern.panel.v1.GetNodeEgressHealthResponse.members:type_name -> postern.panel.v1.EgressMemberHealth
-	37, // 10: postern.panel.v1.SetNodeDnsModeResponse.node:type_name -> postern.panel.v1.Node
-	21, // 11: postern.panel.v1.Chain.check:type_name -> postern.panel.v1.ChainCheck
-	22, // 12: postern.panel.v1.ListChainsResponse.chains:type_name -> postern.panel.v1.Chain
-	22, // 13: postern.panel.v1.GetChainResponse.chain:type_name -> postern.panel.v1.Chain
-	21, // 14: postern.panel.v1.CreateChainRequest.check:type_name -> postern.panel.v1.ChainCheck
-	22, // 15: postern.panel.v1.CreateChainResponse.chain:type_name -> postern.panel.v1.Chain
-	29, // 16: postern.panel.v1.UpdateChainRequest.members:type_name -> postern.panel.v1.ChainMembers
-	21, // 17: postern.panel.v1.UpdateChainRequest.check:type_name -> postern.panel.v1.ChainCheck
-	22, // 18: postern.panel.v1.UpdateChainResponse.chain:type_name -> postern.panel.v1.Chain
-	37, // 19: postern.panel.v1.SetNodeDefaultChainResponse.node:type_name -> postern.panel.v1.Node
-	2,  // 20: postern.panel.v1.EgressService.ListEgresses:input_type -> postern.panel.v1.ListEgressesRequest
-	4,  // 21: postern.panel.v1.EgressService.GetEgress:input_type -> postern.panel.v1.GetEgressRequest
-	6,  // 22: postern.panel.v1.EgressService.CreateEgress:input_type -> postern.panel.v1.CreateEgressRequest
-	8,  // 23: postern.panel.v1.EgressService.UpdateEgress:input_type -> postern.panel.v1.UpdateEgressRequest
-	10, // 24: postern.panel.v1.EgressService.DeleteEgress:input_type -> postern.panel.v1.DeleteEgressRequest
-	12, // 25: postern.panel.v1.EgressService.ValidateEgress:input_type -> postern.panel.v1.ValidateEgressRequest
-	14, // 26: postern.panel.v1.EgressService.RefreshSubscription:input_type -> postern.panel.v1.RefreshSubscriptionRequest
-	16, // 27: postern.panel.v1.EgressService.GetNodeEgressHealth:input_type -> postern.panel.v1.GetNodeEgressHealthRequest
-	19, // 28: postern.panel.v1.EgressService.SetNodeDnsMode:input_type -> postern.panel.v1.SetNodeDnsModeRequest
-	23, // 29: postern.panel.v1.ChainService.ListChains:input_type -> postern.panel.v1.ListChainsRequest
-	25, // 30: postern.panel.v1.ChainService.GetChain:input_type -> postern.panel.v1.GetChainRequest
-	27, // 31: postern.panel.v1.ChainService.CreateChain:input_type -> postern.panel.v1.CreateChainRequest
-	30, // 32: postern.panel.v1.ChainService.UpdateChain:input_type -> postern.panel.v1.UpdateChainRequest
-	32, // 33: postern.panel.v1.ChainService.DeleteChain:input_type -> postern.panel.v1.DeleteChainRequest
-	34, // 34: postern.panel.v1.ChainService.SetNodeDefaultChain:input_type -> postern.panel.v1.SetNodeDefaultChainRequest
-	3,  // 35: postern.panel.v1.EgressService.ListEgresses:output_type -> postern.panel.v1.ListEgressesResponse
-	5,  // 36: postern.panel.v1.EgressService.GetEgress:output_type -> postern.panel.v1.GetEgressResponse
-	7,  // 37: postern.panel.v1.EgressService.CreateEgress:output_type -> postern.panel.v1.CreateEgressResponse
-	9,  // 38: postern.panel.v1.EgressService.UpdateEgress:output_type -> postern.panel.v1.UpdateEgressResponse
-	11, // 39: postern.panel.v1.EgressService.DeleteEgress:output_type -> postern.panel.v1.DeleteEgressResponse
-	13, // 40: postern.panel.v1.EgressService.ValidateEgress:output_type -> postern.panel.v1.ValidateEgressResponse
-	15, // 41: postern.panel.v1.EgressService.RefreshSubscription:output_type -> postern.panel.v1.RefreshSubscriptionResponse
-	17, // 42: postern.panel.v1.EgressService.GetNodeEgressHealth:output_type -> postern.panel.v1.GetNodeEgressHealthResponse
-	20, // 43: postern.panel.v1.EgressService.SetNodeDnsMode:output_type -> postern.panel.v1.SetNodeDnsModeResponse
-	24, // 44: postern.panel.v1.ChainService.ListChains:output_type -> postern.panel.v1.ListChainsResponse
-	26, // 45: postern.panel.v1.ChainService.GetChain:output_type -> postern.panel.v1.GetChainResponse
-	28, // 46: postern.panel.v1.ChainService.CreateChain:output_type -> postern.panel.v1.CreateChainResponse
-	31, // 47: postern.panel.v1.ChainService.UpdateChain:output_type -> postern.panel.v1.UpdateChainResponse
-	33, // 48: postern.panel.v1.ChainService.DeleteChain:output_type -> postern.panel.v1.DeleteChainResponse
-	35, // 49: postern.panel.v1.ChainService.SetNodeDefaultChain:output_type -> postern.panel.v1.SetNodeDefaultChainResponse
-	35, // [35:50] is the sub-list for method output_type
-	20, // [20:35] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	18, // 9: postern.panel.v1.GetNodeEgressHealthResponse.egresses:type_name -> postern.panel.v1.NodeEgress
+	21, // 10: postern.panel.v1.GetNodeEgressHealthResponse.chains:type_name -> postern.panel.v1.NodeChainUse
+	19, // 11: postern.panel.v1.NodeEgress.uses:type_name -> postern.panel.v1.EgressUse
+	20, // 12: postern.panel.v1.NodeEgress.members:type_name -> postern.panel.v1.EgressMemberState
+	40, // 13: postern.panel.v1.SetNodeDnsModeResponse.node:type_name -> postern.panel.v1.Node
+	24, // 14: postern.panel.v1.Chain.check:type_name -> postern.panel.v1.ChainCheck
+	25, // 15: postern.panel.v1.ListChainsResponse.chains:type_name -> postern.panel.v1.Chain
+	25, // 16: postern.panel.v1.GetChainResponse.chain:type_name -> postern.panel.v1.Chain
+	24, // 17: postern.panel.v1.CreateChainRequest.check:type_name -> postern.panel.v1.ChainCheck
+	25, // 18: postern.panel.v1.CreateChainResponse.chain:type_name -> postern.panel.v1.Chain
+	32, // 19: postern.panel.v1.UpdateChainRequest.members:type_name -> postern.panel.v1.ChainMembers
+	24, // 20: postern.panel.v1.UpdateChainRequest.check:type_name -> postern.panel.v1.ChainCheck
+	25, // 21: postern.panel.v1.UpdateChainResponse.chain:type_name -> postern.panel.v1.Chain
+	40, // 22: postern.panel.v1.SetNodeDefaultChainResponse.node:type_name -> postern.panel.v1.Node
+	2,  // 23: postern.panel.v1.EgressService.ListEgresses:input_type -> postern.panel.v1.ListEgressesRequest
+	4,  // 24: postern.panel.v1.EgressService.GetEgress:input_type -> postern.panel.v1.GetEgressRequest
+	6,  // 25: postern.panel.v1.EgressService.CreateEgress:input_type -> postern.panel.v1.CreateEgressRequest
+	8,  // 26: postern.panel.v1.EgressService.UpdateEgress:input_type -> postern.panel.v1.UpdateEgressRequest
+	10, // 27: postern.panel.v1.EgressService.DeleteEgress:input_type -> postern.panel.v1.DeleteEgressRequest
+	12, // 28: postern.panel.v1.EgressService.ValidateEgress:input_type -> postern.panel.v1.ValidateEgressRequest
+	14, // 29: postern.panel.v1.EgressService.RefreshSubscription:input_type -> postern.panel.v1.RefreshSubscriptionRequest
+	16, // 30: postern.panel.v1.EgressService.GetNodeEgressHealth:input_type -> postern.panel.v1.GetNodeEgressHealthRequest
+	22, // 31: postern.panel.v1.EgressService.SetNodeDnsMode:input_type -> postern.panel.v1.SetNodeDnsModeRequest
+	26, // 32: postern.panel.v1.ChainService.ListChains:input_type -> postern.panel.v1.ListChainsRequest
+	28, // 33: postern.panel.v1.ChainService.GetChain:input_type -> postern.panel.v1.GetChainRequest
+	30, // 34: postern.panel.v1.ChainService.CreateChain:input_type -> postern.panel.v1.CreateChainRequest
+	33, // 35: postern.panel.v1.ChainService.UpdateChain:input_type -> postern.panel.v1.UpdateChainRequest
+	35, // 36: postern.panel.v1.ChainService.DeleteChain:input_type -> postern.panel.v1.DeleteChainRequest
+	37, // 37: postern.panel.v1.ChainService.SetNodeDefaultChain:input_type -> postern.panel.v1.SetNodeDefaultChainRequest
+	3,  // 38: postern.panel.v1.EgressService.ListEgresses:output_type -> postern.panel.v1.ListEgressesResponse
+	5,  // 39: postern.panel.v1.EgressService.GetEgress:output_type -> postern.panel.v1.GetEgressResponse
+	7,  // 40: postern.panel.v1.EgressService.CreateEgress:output_type -> postern.panel.v1.CreateEgressResponse
+	9,  // 41: postern.panel.v1.EgressService.UpdateEgress:output_type -> postern.panel.v1.UpdateEgressResponse
+	11, // 42: postern.panel.v1.EgressService.DeleteEgress:output_type -> postern.panel.v1.DeleteEgressResponse
+	13, // 43: postern.panel.v1.EgressService.ValidateEgress:output_type -> postern.panel.v1.ValidateEgressResponse
+	15, // 44: postern.panel.v1.EgressService.RefreshSubscription:output_type -> postern.panel.v1.RefreshSubscriptionResponse
+	17, // 45: postern.panel.v1.EgressService.GetNodeEgressHealth:output_type -> postern.panel.v1.GetNodeEgressHealthResponse
+	23, // 46: postern.panel.v1.EgressService.SetNodeDnsMode:output_type -> postern.panel.v1.SetNodeDnsModeResponse
+	27, // 47: postern.panel.v1.ChainService.ListChains:output_type -> postern.panel.v1.ListChainsResponse
+	29, // 48: postern.panel.v1.ChainService.GetChain:output_type -> postern.panel.v1.GetChainResponse
+	31, // 49: postern.panel.v1.ChainService.CreateChain:output_type -> postern.panel.v1.CreateChainResponse
+	34, // 50: postern.panel.v1.ChainService.UpdateChain:output_type -> postern.panel.v1.UpdateChainResponse
+	36, // 51: postern.panel.v1.ChainService.DeleteChain:output_type -> postern.panel.v1.DeleteChainResponse
+	38, // 52: postern.panel.v1.ChainService.SetNodeDefaultChain:output_type -> postern.panel.v1.SetNodeDefaultChainResponse
+	38, // [38:53] is the sub-list for method output_type
+	23, // [23:38] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_postern_panel_v1_egress_proto_init() }
@@ -2574,14 +2836,14 @@ func file_postern_panel_v1_egress_proto_init() {
 	}
 	file_postern_panel_v1_nodes_proto_init()
 	file_postern_panel_v1_egress_proto_msgTypes[8].OneofWrappers = []any{}
-	file_postern_panel_v1_egress_proto_msgTypes[30].OneofWrappers = []any{}
+	file_postern_panel_v1_egress_proto_msgTypes[33].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_postern_panel_v1_egress_proto_rawDesc), len(file_postern_panel_v1_egress_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   37,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

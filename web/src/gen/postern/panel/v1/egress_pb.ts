@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file postern/panel/v1/egress.proto.
  */
 export const file_postern_panel_v1_egress: GenFile = /*@__PURE__*/
-  fileDesc("Ch1wb3N0ZXJuL3BhbmVsL3YxL2VncmVzcy5wcm90bxIQcG9zdGVybi5wYW5lbC52MSLTAQoMRWdyZXNzUGFyYW1zEhEKCWludGVyZmFjZRgBIAEoCRIPCgdiaW5kX2lwGAIgASgJEgwKBGFkZHIYAyABKAkSEAoIdXNlcm5hbWUYBCABKAkSEAoIcGFzc3dvcmQYBSABKAkSCwoDdXJpGAYgASgJEgsKA3VybBgHIAEoCRIOCgZzZWxlY3QYCCABKAkSDwoHY291bnRyeRgJIAEoCRIeChZwcm9wYWdhdGlvbl9jaGFubmVsX2lkGAogASgJEhIKCnNwb25zb3JfaWQYCyABKAki1gEKBkVncmVzcxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGtpbmQYAyABKAkSDwoHbm9kZV9pZBgEIAEoCRIuCgZwYXJhbXMYBSABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtcxIOCgZtYXNrZWQYBiABKAkSFAoMcGFzc3dvcmRfc2V0GAcgASgIEhEKCWNoYWluX2lkcxgIIAMoCRIUCgxjcmVhdGVkX3VuaXgYCSABKAMSFAoMdXBkYXRlZF91bml4GAogASgDIiYKE0xpc3RFZ3Jlc3Nlc1JlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCSJCChRMaXN0RWdyZXNzZXNSZXNwb25zZRIqCghlZ3Jlc3NlcxgBIAMoCzIYLnBvc3Rlcm4ucGFuZWwudjEuRWdyZXNzIh4KEEdldEVncmVzc1JlcXVlc3QSCgoCaWQYASABKAkiPQoRR2V0RWdyZXNzUmVzcG9uc2USKAoGZWdyZXNzGAEgASgLMhgucG9zdGVybi5wYW5lbC52MS5FZ3Jlc3MicgoTQ3JlYXRlRWdyZXNzUmVxdWVzdBIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAkSDwoHbm9kZV9pZBgDIAEoCRIuCgZwYXJhbXMYBCABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtcyJAChRDcmVhdGVFZ3Jlc3NSZXNwb25zZRIoCgZlZ3Jlc3MYASABKAsyGC5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzcyJtChNVcGRhdGVFZ3Jlc3NSZXF1ZXN0EgoKAmlkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARIuCgZwYXJhbXMYAyABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtc0IHCgVfbmFtZSLHAQoUVXBkYXRlRWdyZXNzUmVzcG9uc2USKAoGZWdyZXNzGAEgASgLMhgucG9zdGVybi5wYW5lbC52MS5FZ3Jlc3MSUAoOYmVmb3JlX3J1bl9pZHMYAiADKAsyOC5wb3N0ZXJuLnBhbmVsLnYxLlVwZGF0ZUVncmVzc1Jlc3BvbnNlLkJlZm9yZVJ1bklkc0VudHJ5GjMKEUJlZm9yZVJ1bklkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiIQoTRGVsZXRlRWdyZXNzUmVxdWVzdBIKCgJpZBgBIAEoCSIWChREZWxldGVFZ3Jlc3NSZXNwb25zZSJhChVWYWxpZGF0ZUVncmVzc1JlcXVlc3QSDAoEa2luZBgBIAEoCRIuCgZwYXJhbXMYAiABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtcxIKCgJpZBgDIAEoCSJ9ChZWYWxpZGF0ZUVncmVzc1Jlc3BvbnNlEg0KBXZhbGlkGAEgASgIEg8KB3Byb2JsZW0YAiABKAkSDgoGbWFza2VkGAMgASgJEhAKCHByb3RvY29sGAQgASgJEhAKCHNlY3VyaXR5GAUgASgJEg8KB25ldHdvcmsYBiABKAkiKAoaUmVmcmVzaFN1YnNjcmlwdGlvblJlcXVlc3QSCgoCaWQYASABKAkiLwobUmVmcmVzaFN1YnNjcmlwdGlvblJlc3BvbnNlEhAKCG5vZGVfaWRzGAEgAygJIi0KGkdldE5vZGVFZ3Jlc3NIZWFsdGhSZXF1ZXN0Eg8KB25vZGVfaWQYASABKAkijwEKG0dldE5vZGVFZ3Jlc3NIZWFsdGhSZXNwb25zZRI1CgdtZW1iZXJzGAEgAygLMiQucG9zdGVybi5wYW5lbC52MS5FZ3Jlc3NNZW1iZXJIZWFsdGgSFQoNcmVwb3J0ZWRfdW5peBgCIAEoAxITCgtub2RlX3N0YXR1cxgDIAEoCRINCgVzdGFsZRgEIAEoCCLhAQoSRWdyZXNzTWVtYmVySGVhbHRoEhAKCGNoYWluX2lkGAEgASgJEhIKCmNoYWluX25hbWUYAiABKAkSEQoJZWdyZXNzX2lkGAMgASgJEhMKC2VncmVzc19uYW1lGAQgASgJEg4KBm1lbWJlchgFIAEoCRIOCgZzdGF0dXMYBiABKAkSEgoKbGF0ZW5jeV9tcxgHIAEoDRIPCgdleGl0X2lwGAggASgJEhQKDGNoZWNrZWRfdW5peBgJIAEoAxITCgtlZ3Jlc3Nfa2luZBgKIAEoCRINCgVzdGFsZRgLIAEoCCI6ChVTZXROb2RlRG5zTW9kZVJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIQCghkbnNfbW9kZRgCIAEoCSJVChZTZXROb2RlRG5zTW9kZVJlc3BvbnNlEiQKBG5vZGUYASABKAsyFi5wb3N0ZXJuLnBhbmVsLnYxLk5vZGUSFQoNYmVmb3JlX3J1bl9pZBgCIAEoCSKEAQoKQ2hhaW5DaGVjaxIYChBpbnRlcnZhbF9zZWNvbmRzGAEgASgNEhcKD3RpbWVvdXRfc2Vjb25kcxgCIAEoDRIWCg5mYWlsX3RocmVzaG9sZBgDIAEoDRIZChFyZWNvdmVyX3RocmVzaG9sZBgEIAEoDRIQCghkY19hZGRycxgFIAMoCSLGAQoFQ2hhaW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdub2RlX2lkGAMgASgJEhIKCm1lbWJlcl9pZHMYBCADKAkSKwoFY2hlY2sYBSABKAsyHC5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluQ2hlY2sSEgoKZGVmYXVsdF9vZhgGIAMoCRIRCglwcm94eV9pZHMYByADKAkSFAoMY3JlYXRlZF91bml4GAggASgDEhQKDHVwZGF0ZWRfdW5peBgJIAEoAyIkChFMaXN0Q2hhaW5zUmVxdWVzdBIPCgdub2RlX2lkGAEgASgJIj0KEkxpc3RDaGFpbnNSZXNwb25zZRInCgZjaGFpbnMYASADKAsyFy5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluIh0KD0dldENoYWluUmVxdWVzdBIKCgJpZBgBIAEoCSI6ChBHZXRDaGFpblJlc3BvbnNlEiYKBWNoYWluGAEgASgLMhcucG9zdGVybi5wYW5lbC52MS5DaGFpbiJ0ChJDcmVhdGVDaGFpblJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgdub2RlX2lkGAIgASgJEhIKCm1lbWJlcl9pZHMYAyADKAkSKwoFY2hlY2sYBCABKAsyHC5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluQ2hlY2siPQoTQ3JlYXRlQ2hhaW5SZXNwb25zZRImCgVjaGFpbhgBIAEoCzIXLnBvc3Rlcm4ucGFuZWwudjEuQ2hhaW4iGwoMQ2hhaW5NZW1iZXJzEgsKA2lkcxgBIAMoCSKaAQoSVXBkYXRlQ2hhaW5SZXF1ZXN0EgoKAmlkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARIvCgdtZW1iZXJzGAMgASgLMh4ucG9zdGVybi5wYW5lbC52MS5DaGFpbk1lbWJlcnMSKwoFY2hlY2sYBCABKAsyHC5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluQ2hlY2tCBwoFX25hbWUiPQoTVXBkYXRlQ2hhaW5SZXNwb25zZRImCgVjaGFpbhgBIAEoCzIXLnBvc3Rlcm4ucGFuZWwudjEuQ2hhaW4iIAoSRGVsZXRlQ2hhaW5SZXF1ZXN0EgoKAmlkGAEgASgJIhUKE0RlbGV0ZUNoYWluUmVzcG9uc2UiPwoaU2V0Tm9kZURlZmF1bHRDaGFpblJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIQCghjaGFpbl9pZBgCIAEoCSJaChtTZXROb2RlRGVmYXVsdENoYWluUmVzcG9uc2USJAoEbm9kZRgBIAEoCzIWLnBvc3Rlcm4ucGFuZWwudjEuTm9kZRIVCg1iZWZvcmVfcnVuX2lkGAIgASgJMpMHCg1FZ3Jlc3NTZXJ2aWNlEl0KDExpc3RFZ3Jlc3NlcxIlLnBvc3Rlcm4ucGFuZWwudjEuTGlzdEVncmVzc2VzUmVxdWVzdBomLnBvc3Rlcm4ucGFuZWwudjEuTGlzdEVncmVzc2VzUmVzcG9uc2USVAoJR2V0RWdyZXNzEiIucG9zdGVybi5wYW5lbC52MS5HZXRFZ3Jlc3NSZXF1ZXN0GiMucG9zdGVybi5wYW5lbC52MS5HZXRFZ3Jlc3NSZXNwb25zZRJdCgxDcmVhdGVFZ3Jlc3MSJS5wb3N0ZXJuLnBhbmVsLnYxLkNyZWF0ZUVncmVzc1JlcXVlc3QaJi5wb3N0ZXJuLnBhbmVsLnYxLkNyZWF0ZUVncmVzc1Jlc3BvbnNlEl0KDFVwZGF0ZUVncmVzcxIlLnBvc3Rlcm4ucGFuZWwudjEuVXBkYXRlRWdyZXNzUmVxdWVzdBomLnBvc3Rlcm4ucGFuZWwudjEuVXBkYXRlRWdyZXNzUmVzcG9uc2USXQoMRGVsZXRlRWdyZXNzEiUucG9zdGVybi5wYW5lbC52MS5EZWxldGVFZ3Jlc3NSZXF1ZXN0GiYucG9zdGVybi5wYW5lbC52MS5EZWxldGVFZ3Jlc3NSZXNwb25zZRJjCg5WYWxpZGF0ZUVncmVzcxInLnBvc3Rlcm4ucGFuZWwudjEuVmFsaWRhdGVFZ3Jlc3NSZXF1ZXN0GigucG9zdGVybi5wYW5lbC52MS5WYWxpZGF0ZUVncmVzc1Jlc3BvbnNlEnIKE1JlZnJlc2hTdWJzY3JpcHRpb24SLC5wb3N0ZXJuLnBhbmVsLnYxLlJlZnJlc2hTdWJzY3JpcHRpb25SZXF1ZXN0Gi0ucG9zdGVybi5wYW5lbC52MS5SZWZyZXNoU3Vic2NyaXB0aW9uUmVzcG9uc2UScgoTR2V0Tm9kZUVncmVzc0hlYWx0aBIsLnBvc3Rlcm4ucGFuZWwudjEuR2V0Tm9kZUVncmVzc0hlYWx0aFJlcXVlc3QaLS5wb3N0ZXJuLnBhbmVsLnYxLkdldE5vZGVFZ3Jlc3NIZWFsdGhSZXNwb25zZRJjCg5TZXROb2RlRG5zTW9kZRInLnBvc3Rlcm4ucGFuZWwudjEuU2V0Tm9kZURuc01vZGVSZXF1ZXN0GigucG9zdGVybi5wYW5lbC52MS5TZXROb2RlRG5zTW9kZVJlc3BvbnNlMsIECgxDaGFpblNlcnZpY2USVwoKTGlzdENoYWlucxIjLnBvc3Rlcm4ucGFuZWwudjEuTGlzdENoYWluc1JlcXVlc3QaJC5wb3N0ZXJuLnBhbmVsLnYxLkxpc3RDaGFpbnNSZXNwb25zZRJRCghHZXRDaGFpbhIhLnBvc3Rlcm4ucGFuZWwudjEuR2V0Q2hhaW5SZXF1ZXN0GiIucG9zdGVybi5wYW5lbC52MS5HZXRDaGFpblJlc3BvbnNlEloKC0NyZWF0ZUNoYWluEiQucG9zdGVybi5wYW5lbC52MS5DcmVhdGVDaGFpblJlcXVlc3QaJS5wb3N0ZXJuLnBhbmVsLnYxLkNyZWF0ZUNoYWluUmVzcG9uc2USWgoLVXBkYXRlQ2hhaW4SJC5wb3N0ZXJuLnBhbmVsLnYxLlVwZGF0ZUNoYWluUmVxdWVzdBolLnBvc3Rlcm4ucGFuZWwudjEuVXBkYXRlQ2hhaW5SZXNwb25zZRJaCgtEZWxldGVDaGFpbhIkLnBvc3Rlcm4ucGFuZWwudjEuRGVsZXRlQ2hhaW5SZXF1ZXN0GiUucG9zdGVybi5wYW5lbC52MS5EZWxldGVDaGFpblJlc3BvbnNlEnIKE1NldE5vZGVEZWZhdWx0Q2hhaW4SLC5wb3N0ZXJuLnBhbmVsLnYxLlNldE5vZGVEZWZhdWx0Q2hhaW5SZXF1ZXN0Gi0ucG9zdGVybi5wYW5lbC52MS5TZXROb2RlRGVmYXVsdENoYWluUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS91cmJueXdydC9wb3N0ZXJuL2dlbi9nby9wb3N0ZXJuL3BhbmVsL3YxO3BhbmVsdjFiBnByb3RvMw", [file_postern_panel_v1_nodes]);
+  fileDesc("Ch1wb3N0ZXJuL3BhbmVsL3YxL2VncmVzcy5wcm90bxIQcG9zdGVybi5wYW5lbC52MSLTAQoMRWdyZXNzUGFyYW1zEhEKCWludGVyZmFjZRgBIAEoCRIPCgdiaW5kX2lwGAIgASgJEgwKBGFkZHIYAyABKAkSEAoIdXNlcm5hbWUYBCABKAkSEAoIcGFzc3dvcmQYBSABKAkSCwoDdXJpGAYgASgJEgsKA3VybBgHIAEoCRIOCgZzZWxlY3QYCCABKAkSDwoHY291bnRyeRgJIAEoCRIeChZwcm9wYWdhdGlvbl9jaGFubmVsX2lkGAogASgJEhIKCnNwb25zb3JfaWQYCyABKAki1gEKBkVncmVzcxIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEgwKBGtpbmQYAyABKAkSDwoHbm9kZV9pZBgEIAEoCRIuCgZwYXJhbXMYBSABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtcxIOCgZtYXNrZWQYBiABKAkSFAoMcGFzc3dvcmRfc2V0GAcgASgIEhEKCWNoYWluX2lkcxgIIAMoCRIUCgxjcmVhdGVkX3VuaXgYCSABKAMSFAoMdXBkYXRlZF91bml4GAogASgDIiYKE0xpc3RFZ3Jlc3Nlc1JlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCSJCChRMaXN0RWdyZXNzZXNSZXNwb25zZRIqCghlZ3Jlc3NlcxgBIAMoCzIYLnBvc3Rlcm4ucGFuZWwudjEuRWdyZXNzIh4KEEdldEVncmVzc1JlcXVlc3QSCgoCaWQYASABKAkiPQoRR2V0RWdyZXNzUmVzcG9uc2USKAoGZWdyZXNzGAEgASgLMhgucG9zdGVybi5wYW5lbC52MS5FZ3Jlc3MicgoTQ3JlYXRlRWdyZXNzUmVxdWVzdBIMCgRuYW1lGAEgASgJEgwKBGtpbmQYAiABKAkSDwoHbm9kZV9pZBgDIAEoCRIuCgZwYXJhbXMYBCABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtcyJAChRDcmVhdGVFZ3Jlc3NSZXNwb25zZRIoCgZlZ3Jlc3MYASABKAsyGC5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzcyJtChNVcGRhdGVFZ3Jlc3NSZXF1ZXN0EgoKAmlkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARIuCgZwYXJhbXMYAyABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtc0IHCgVfbmFtZSLHAQoUVXBkYXRlRWdyZXNzUmVzcG9uc2USKAoGZWdyZXNzGAEgASgLMhgucG9zdGVybi5wYW5lbC52MS5FZ3Jlc3MSUAoOYmVmb3JlX3J1bl9pZHMYAiADKAsyOC5wb3N0ZXJuLnBhbmVsLnYxLlVwZGF0ZUVncmVzc1Jlc3BvbnNlLkJlZm9yZVJ1bklkc0VudHJ5GjMKEUJlZm9yZVJ1bklkc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiIQoTRGVsZXRlRWdyZXNzUmVxdWVzdBIKCgJpZBgBIAEoCSIWChREZWxldGVFZ3Jlc3NSZXNwb25zZSJhChVWYWxpZGF0ZUVncmVzc1JlcXVlc3QSDAoEa2luZBgBIAEoCRIuCgZwYXJhbXMYAiABKAsyHi5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc1BhcmFtcxIKCgJpZBgDIAEoCSJ9ChZWYWxpZGF0ZUVncmVzc1Jlc3BvbnNlEg0KBXZhbGlkGAEgASgIEg8KB3Byb2JsZW0YAiABKAkSDgoGbWFza2VkGAMgASgJEhAKCHByb3RvY29sGAQgASgJEhAKCHNlY3VyaXR5GAUgASgJEg8KB25ldHdvcmsYBiABKAkiKAoaUmVmcmVzaFN1YnNjcmlwdGlvblJlcXVlc3QSCgoCaWQYASABKAkiLwobUmVmcmVzaFN1YnNjcmlwdGlvblJlc3BvbnNlEhAKCG5vZGVfaWRzGAEgAygJIi0KGkdldE5vZGVFZ3Jlc3NIZWFsdGhSZXF1ZXN0Eg8KB25vZGVfaWQYASABKAkixwEKG0dldE5vZGVFZ3Jlc3NIZWFsdGhSZXNwb25zZRIVCg1yZXBvcnRlZF91bml4GAIgASgDEhMKC25vZGVfc3RhdHVzGAMgASgJEg0KBXN0YWxlGAQgASgIEi4KCGVncmVzc2VzGAUgAygLMhwucG9zdGVybi5wYW5lbC52MS5Ob2RlRWdyZXNzEi4KBmNoYWlucxgGIAMoCzIeLnBvc3Rlcm4ucGFuZWwudjEuTm9kZUNoYWluVXNlSgQIARACUgdtZW1iZXJzIu0BCgpOb2RlRWdyZXNzEhEKCWVncmVzc19pZBgBIAEoCRITCgtlZ3Jlc3NfbmFtZRgCIAEoCRITCgtlZ3Jlc3Nfa2luZBgDIAEoCRIQCghjb3ZlcmFnZRgEIAEoCRIWCg5pbnN0YW5jZV9waGFzZRgFIAEoCRIXCg9pbnN0YW5jZV9yZWFzb24YBiABKAkSKQoEdXNlcxgHIAMoCzIbLnBvc3Rlcm4ucGFuZWwudjEuRWdyZXNzVXNlEjQKB21lbWJlcnMYCCADKAsyIy5wb3N0ZXJuLnBhbmVsLnYxLkVncmVzc01lbWJlclN0YXRlIkMKCUVncmVzc1VzZRIQCghjaGFpbl9pZBgBIAEoCRISCgpjaGFpbl9uYW1lGAIgASgJEhAKCHBvc2l0aW9uGAMgASgNIn0KEUVncmVzc01lbWJlclN0YXRlEg4KBm1lbWJlchgBIAEoCRIOCgZzdGF0dXMYAiABKAkSEgoKbGF0ZW5jeV9tcxgDIAEoDRIPCgdleGl0X2lwGAQgASgJEhQKDGNoZWNrZWRfdW5peBgFIAEoAxINCgVzdGFsZRgGIAEoCCKQAQoMTm9kZUNoYWluVXNlEhAKCGNoYWluX2lkGAEgASgJEhIKCmNoYWluX25hbWUYAiABKAkSFAoMbm9kZV9kZWZhdWx0GAMgASgIEhMKC3Byb3h5X25hbWVzGAQgAygJEhgKEGFjdGl2ZV9lZ3Jlc3NfaWQYBSABKAkSFQoNYWN0aXZlX21lbWJlchgGIAEoCSI6ChVTZXROb2RlRG5zTW9kZVJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIQCghkbnNfbW9kZRgCIAEoCSJVChZTZXROb2RlRG5zTW9kZVJlc3BvbnNlEiQKBG5vZGUYASABKAsyFi5wb3N0ZXJuLnBhbmVsLnYxLk5vZGUSFQoNYmVmb3JlX3J1bl9pZBgCIAEoCSKEAQoKQ2hhaW5DaGVjaxIYChBpbnRlcnZhbF9zZWNvbmRzGAEgASgNEhcKD3RpbWVvdXRfc2Vjb25kcxgCIAEoDRIWCg5mYWlsX3RocmVzaG9sZBgDIAEoDRIZChFyZWNvdmVyX3RocmVzaG9sZBgEIAEoDRIQCghkY19hZGRycxgFIAMoCSLGAQoFQ2hhaW4SCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIPCgdub2RlX2lkGAMgASgJEhIKCm1lbWJlcl9pZHMYBCADKAkSKwoFY2hlY2sYBSABKAsyHC5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluQ2hlY2sSEgoKZGVmYXVsdF9vZhgGIAMoCRIRCglwcm94eV9pZHMYByADKAkSFAoMY3JlYXRlZF91bml4GAggASgDEhQKDHVwZGF0ZWRfdW5peBgJIAEoAyIkChFMaXN0Q2hhaW5zUmVxdWVzdBIPCgdub2RlX2lkGAEgASgJIj0KEkxpc3RDaGFpbnNSZXNwb25zZRInCgZjaGFpbnMYASADKAsyFy5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluIh0KD0dldENoYWluUmVxdWVzdBIKCgJpZBgBIAEoCSI6ChBHZXRDaGFpblJlc3BvbnNlEiYKBWNoYWluGAEgASgLMhcucG9zdGVybi5wYW5lbC52MS5DaGFpbiJ0ChJDcmVhdGVDaGFpblJlcXVlc3QSDAoEbmFtZRgBIAEoCRIPCgdub2RlX2lkGAIgASgJEhIKCm1lbWJlcl9pZHMYAyADKAkSKwoFY2hlY2sYBCABKAsyHC5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluQ2hlY2siPQoTQ3JlYXRlQ2hhaW5SZXNwb25zZRImCgVjaGFpbhgBIAEoCzIXLnBvc3Rlcm4ucGFuZWwudjEuQ2hhaW4iGwoMQ2hhaW5NZW1iZXJzEgsKA2lkcxgBIAMoCSKaAQoSVXBkYXRlQ2hhaW5SZXF1ZXN0EgoKAmlkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARIvCgdtZW1iZXJzGAMgASgLMh4ucG9zdGVybi5wYW5lbC52MS5DaGFpbk1lbWJlcnMSKwoFY2hlY2sYBCABKAsyHC5wb3N0ZXJuLnBhbmVsLnYxLkNoYWluQ2hlY2tCBwoFX25hbWUiPQoTVXBkYXRlQ2hhaW5SZXNwb25zZRImCgVjaGFpbhgBIAEoCzIXLnBvc3Rlcm4ucGFuZWwudjEuQ2hhaW4iIAoSRGVsZXRlQ2hhaW5SZXF1ZXN0EgoKAmlkGAEgASgJIhUKE0RlbGV0ZUNoYWluUmVzcG9uc2UiPwoaU2V0Tm9kZURlZmF1bHRDaGFpblJlcXVlc3QSDwoHbm9kZV9pZBgBIAEoCRIQCghjaGFpbl9pZBgCIAEoCSJaChtTZXROb2RlRGVmYXVsdENoYWluUmVzcG9uc2USJAoEbm9kZRgBIAEoCzIWLnBvc3Rlcm4ucGFuZWwudjEuTm9kZRIVCg1iZWZvcmVfcnVuX2lkGAIgASgJMpMHCg1FZ3Jlc3NTZXJ2aWNlEl0KDExpc3RFZ3Jlc3NlcxIlLnBvc3Rlcm4ucGFuZWwudjEuTGlzdEVncmVzc2VzUmVxdWVzdBomLnBvc3Rlcm4ucGFuZWwudjEuTGlzdEVncmVzc2VzUmVzcG9uc2USVAoJR2V0RWdyZXNzEiIucG9zdGVybi5wYW5lbC52MS5HZXRFZ3Jlc3NSZXF1ZXN0GiMucG9zdGVybi5wYW5lbC52MS5HZXRFZ3Jlc3NSZXNwb25zZRJdCgxDcmVhdGVFZ3Jlc3MSJS5wb3N0ZXJuLnBhbmVsLnYxLkNyZWF0ZUVncmVzc1JlcXVlc3QaJi5wb3N0ZXJuLnBhbmVsLnYxLkNyZWF0ZUVncmVzc1Jlc3BvbnNlEl0KDFVwZGF0ZUVncmVzcxIlLnBvc3Rlcm4ucGFuZWwudjEuVXBkYXRlRWdyZXNzUmVxdWVzdBomLnBvc3Rlcm4ucGFuZWwudjEuVXBkYXRlRWdyZXNzUmVzcG9uc2USXQoMRGVsZXRlRWdyZXNzEiUucG9zdGVybi5wYW5lbC52MS5EZWxldGVFZ3Jlc3NSZXF1ZXN0GiYucG9zdGVybi5wYW5lbC52MS5EZWxldGVFZ3Jlc3NSZXNwb25zZRJjCg5WYWxpZGF0ZUVncmVzcxInLnBvc3Rlcm4ucGFuZWwudjEuVmFsaWRhdGVFZ3Jlc3NSZXF1ZXN0GigucG9zdGVybi5wYW5lbC52MS5WYWxpZGF0ZUVncmVzc1Jlc3BvbnNlEnIKE1JlZnJlc2hTdWJzY3JpcHRpb24SLC5wb3N0ZXJuLnBhbmVsLnYxLlJlZnJlc2hTdWJzY3JpcHRpb25SZXF1ZXN0Gi0ucG9zdGVybi5wYW5lbC52MS5SZWZyZXNoU3Vic2NyaXB0aW9uUmVzcG9uc2UScgoTR2V0Tm9kZUVncmVzc0hlYWx0aBIsLnBvc3Rlcm4ucGFuZWwudjEuR2V0Tm9kZUVncmVzc0hlYWx0aFJlcXVlc3QaLS5wb3N0ZXJuLnBhbmVsLnYxLkdldE5vZGVFZ3Jlc3NIZWFsdGhSZXNwb25zZRJjCg5TZXROb2RlRG5zTW9kZRInLnBvc3Rlcm4ucGFuZWwudjEuU2V0Tm9kZURuc01vZGVSZXF1ZXN0GigucG9zdGVybi5wYW5lbC52MS5TZXROb2RlRG5zTW9kZVJlc3BvbnNlMsIECgxDaGFpblNlcnZpY2USVwoKTGlzdENoYWlucxIjLnBvc3Rlcm4ucGFuZWwudjEuTGlzdENoYWluc1JlcXVlc3QaJC5wb3N0ZXJuLnBhbmVsLnYxLkxpc3RDaGFpbnNSZXNwb25zZRJRCghHZXRDaGFpbhIhLnBvc3Rlcm4ucGFuZWwudjEuR2V0Q2hhaW5SZXF1ZXN0GiIucG9zdGVybi5wYW5lbC52MS5HZXRDaGFpblJlc3BvbnNlEloKC0NyZWF0ZUNoYWluEiQucG9zdGVybi5wYW5lbC52MS5DcmVhdGVDaGFpblJlcXVlc3QaJS5wb3N0ZXJuLnBhbmVsLnYxLkNyZWF0ZUNoYWluUmVzcG9uc2USWgoLVXBkYXRlQ2hhaW4SJC5wb3N0ZXJuLnBhbmVsLnYxLlVwZGF0ZUNoYWluUmVxdWVzdBolLnBvc3Rlcm4ucGFuZWwudjEuVXBkYXRlQ2hhaW5SZXNwb25zZRJaCgtEZWxldGVDaGFpbhIkLnBvc3Rlcm4ucGFuZWwudjEuRGVsZXRlQ2hhaW5SZXF1ZXN0GiUucG9zdGVybi5wYW5lbC52MS5EZWxldGVDaGFpblJlc3BvbnNlEnIKE1NldE5vZGVEZWZhdWx0Q2hhaW4SLC5wb3N0ZXJuLnBhbmVsLnYxLlNldE5vZGVEZWZhdWx0Q2hhaW5SZXF1ZXN0Gi0ucG9zdGVybi5wYW5lbC52MS5TZXROb2RlRGVmYXVsdENoYWluUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS91cmJueXdydC9wb3N0ZXJuL2dlbi9nby9wb3N0ZXJuL3BhbmVsL3YxO3BhbmVsdjFiBnByb3RvMw", [file_postern_panel_v1_nodes]);
 
 /**
  * EgressParams are the parameters of an egress. Each kind has some of them, and
@@ -571,16 +571,8 @@ export const GetNodeEgressHealthRequestSchema: GenMessage<GetNodeEgressHealthReq
  */
 export type GetNodeEgressHealthResponse = Message<"postern.panel.v1.GetNodeEgressHealthResponse"> & {
   /**
-   * members are the members of the chains of the node, chain by chain, in the
-   * order that the node reported them.
-   *
-   * @generated from field: repeated postern.panel.v1.EgressMemberHealth members = 1;
-   */
-  members: EgressMemberHealth[];
-
-  /**
-   * reported_unix is when the node reported them, in Unix seconds; 0 when it
-   * has not reported since the panel started.
+   * reported_unix is when the node reported its health, in Unix seconds; 0
+   * when it has not reported since the panel started.
    *
    * @generated from field: int64 reported_unix = 2;
    */
@@ -604,6 +596,24 @@ export type GetNodeEgressHealthResponse = Message<"postern.panel.v1.GetNodeEgres
    * @generated from field: bool stale = 4;
    */
   stale: boolean;
+
+  /**
+   * egresses: every egress the node can use, plus the implicit direct
+   * egress of a node without a default chain, in the order to show: the
+   * implicit direct one, the members of the default chain in order, those of
+   * the other chains in use by name, then the rest by name.
+   *
+   * @generated from field: repeated postern.panel.v1.NodeEgress egresses = 5;
+   */
+  egresses: NodeEgress[];
+
+  /**
+   * chains: the chains the node uses, its default (or the implicit one) first,
+   * then the others by name.
+   *
+   * @generated from field: repeated postern.panel.v1.NodeChainUse chains = 6;
+   */
+  chains: NodeChainUse[];
 };
 
 /**
@@ -614,16 +624,87 @@ export const GetNodeEgressHealthResponseSchema: GenMessage<GetNodeEgressHealthRe
   messageDesc(file_postern_panel_v1_egress, 17);
 
 /**
- * EgressMemberHealth is how a member of a chain of a node is doing. A member is
- * an egress, or one server of an egress that has several (a subscription).
+ * NodeEgress is an egress that a node can use and how it is doing there.
  *
- * @generated from message postern.panel.v1.EgressMemberHealth
+ * @generated from message postern.panel.v1.NodeEgress
  */
-export type EgressMemberHealth = Message<"postern.panel.v1.EgressMemberHealth"> & {
+export type NodeEgress = Message<"postern.panel.v1.NodeEgress"> & {
   /**
-   * chain_id is the chain, "default" for the chain that a node without a
-   * default chain of its own has (it goes out directly); chain_name is its
-   * name, empty for that one and for a chain that the panel no longer has.
+   * egress_id is the egress, "direct" for the implicit egress of a node
+   * without a default chain; egress_name is its name, empty for that one.
+   *
+   * @generated from field: string egress_id = 1;
+   */
+  egressId: string;
+
+  /**
+   * @generated from field: string egress_name = 2;
+   */
+  egressName: string;
+
+  /**
+   * egress_kind is the kind of the egress, as Egress.kind has it.
+   *
+   * @generated from field: string egress_kind = 3;
+   */
+  egressKind: string;
+
+  /**
+   * coverage says whether the node checks the egress: checked,
+   * agent_too_old (the agent of the node is older than the check of every
+   * egress), unsupported (the node lacks a capability that the egress needs)
+   * or unusable (the panel cannot open its parameters).
+   *
+   * @generated from field: string coverage = 4;
+   */
+  coverage: string;
+
+  /**
+   * instance_phase is the phase of the provider instance of the egress on the
+   * node while it does not serve ("starting", "failed", ...); "" otherwise.
+   * instance_reason is what the node said of it.
+   *
+   * @generated from field: string instance_phase = 5;
+   */
+  instancePhase: string;
+
+  /**
+   * @generated from field: string instance_reason = 6;
+   */
+  instanceReason: string;
+
+  /**
+   * uses are the chains that the node uses that list the egress.
+   *
+   * @generated from field: repeated postern.panel.v1.EgressUse uses = 7;
+   */
+  uses: EgressUse[];
+
+  /**
+   * members are the members of the egress, one per member, as the node
+   * reported them; empty when it has not.
+   *
+   * @generated from field: repeated postern.panel.v1.EgressMemberState members = 8;
+   */
+  members: EgressMemberState[];
+};
+
+/**
+ * Describes the message postern.panel.v1.NodeEgress.
+ * Use `create(NodeEgressSchema)` to create a new message.
+ */
+export const NodeEgressSchema: GenMessage<NodeEgress> = /*@__PURE__*/
+  messageDesc(file_postern_panel_v1_egress, 18);
+
+/**
+ * EgressUse is a place of an egress in a chain.
+ *
+ * @generated from message postern.panel.v1.EgressUse
+ */
+export type EgressUse = Message<"postern.panel.v1.EgressUse"> & {
+  /**
+   * chain_id is the chain, "default" for the implicit chain of a node without
+   * a default chain; chain_name is its name, empty for that one.
    *
    * @generated from field: string chain_id = 1;
    */
@@ -635,32 +716,41 @@ export type EgressMemberHealth = Message<"postern.panel.v1.EgressMemberHealth"> 
   chainName: string;
 
   /**
-   * egress_id is the egress, "direct" for the egress of that chain;
-   * egress_name is its name, empty for that one and for an egress that the
-   * panel no longer has.
+   * position is the place of the egress in the chain, from 1.
    *
-   * @generated from field: string egress_id = 3;
+   * @generated from field: uint32 position = 3;
    */
-  egressId: string;
+  position: number;
+};
 
-  /**
-   * @generated from field: string egress_name = 4;
-   */
-  egressName: string;
+/**
+ * Describes the message postern.panel.v1.EgressUse.
+ * Use `create(EgressUseSchema)` to create a new message.
+ */
+export const EgressUseSchema: GenMessage<EgressUse> = /*@__PURE__*/
+  messageDesc(file_postern_panel_v1_egress, 19);
 
+/**
+ * EgressMemberState is how a member of an egress is doing on a node. A member
+ * is the egress, or one server of an egress that has several (a
+ * subscription).
+ *
+ * @generated from message postern.panel.v1.EgressMemberState
+ */
+export type EgressMemberState = Message<"postern.panel.v1.EgressMemberState"> & {
   /**
    * member names the member within its egress, empty for an egress of one
    * member: a server of a subscription by its key (12 hex digits made of its
    * address, which hold no secret), or "warp", or "psiphon".
    *
-   * @generated from field: string member = 5;
+   * @generated from field: string member = 1;
    */
   member: string;
 
   /**
    * status is "up", "down" or "unknown" (not checked yet).
    *
-   * @generated from field: string status = 6;
+   * @generated from field: string status = 2;
    */
   status: string;
 
@@ -668,7 +758,7 @@ export type EgressMemberHealth = Message<"postern.panel.v1.EgressMemberHealth"> 
    * latency_ms is the time that the last check took to get an answer of a
    * datacenter of Telegram through the member.
    *
-   * @generated from field: uint32 latency_ms = 7;
+   * @generated from field: uint32 latency_ms = 3;
    */
   latencyMs: number;
 
@@ -676,7 +766,7 @@ export type EgressMemberHealth = Message<"postern.panel.v1.EgressMemberHealth"> 
    * exit_ip is the address that the member goes out from, as the echo
    * services said; empty when it is not known.
    *
-   * @generated from field: string exit_ip = 8;
+   * @generated from field: string exit_ip = 4;
    */
   exitIp: string;
 
@@ -685,35 +775,85 @@ export type EgressMemberHealth = Message<"postern.panel.v1.EgressMemberHealth"> 
    * the node does not say (a node older than the report). A time more than a
    * minute ahead of the clock of the panel is taken as a minute ahead.
    *
-   * @generated from field: int64 checked_unix = 9;
+   * @generated from field: int64 checked_unix = 5;
    */
   checkedUnix: bigint;
-
-  /**
-   * egress_kind is the kind of the egress, as Egress.kind has it: direct for
-   * the egress of the implicit chain, empty for an egress that the panel no
-   * longer has.
-   *
-   * @generated from field: string egress_kind = 10;
-   */
-  egressKind: string;
 
   /**
    * stale says that what the member reports says nothing of now: the report
    * is stale, or the member was last checked longer ago than the report may
    * be old (see GetNodeEgressHealthResponse.stale).
    *
-   * @generated from field: bool stale = 11;
+   * @generated from field: bool stale = 6;
    */
   stale: boolean;
 };
 
 /**
- * Describes the message postern.panel.v1.EgressMemberHealth.
- * Use `create(EgressMemberHealthSchema)` to create a new message.
+ * Describes the message postern.panel.v1.EgressMemberState.
+ * Use `create(EgressMemberStateSchema)` to create a new message.
  */
-export const EgressMemberHealthSchema: GenMessage<EgressMemberHealth> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 18);
+export const EgressMemberStateSchema: GenMessage<EgressMemberState> = /*@__PURE__*/
+  messageDesc(file_postern_panel_v1_egress, 20);
+
+/**
+ * NodeChainUse is a chain that a node uses.
+ *
+ * @generated from message postern.panel.v1.NodeChainUse
+ */
+export type NodeChainUse = Message<"postern.panel.v1.NodeChainUse"> & {
+  /**
+   * chain_id is the chain, "default" for the implicit chain of a node without
+   * a default chain (it goes out directly); chain_name is its name, empty for
+   * that one.
+   *
+   * @generated from field: string chain_id = 1;
+   */
+  chainId: string;
+
+  /**
+   * @generated from field: string chain_name = 2;
+   */
+  chainName: string;
+
+  /**
+   * node_default says that it is the default chain of the node (or the
+   * implicit one).
+   *
+   * @generated from field: bool node_default = 3;
+   */
+  nodeDefault: boolean;
+
+  /**
+   * proxy_names are the proxies of the node that use the chain, sorted:
+   * "name" for its own chain or the default one, "name (scope)" for the chain
+   * of a scope.
+   *
+   * @generated from field: repeated string proxy_names = 4;
+   */
+  proxyNames: string[];
+
+  /**
+   * active_egress_id is the egress that the chain goes out through now: the
+   * first member whose status is not down; "" when no member is usable.
+   * active_member is the member of it, as EgressMemberState.member.
+   *
+   * @generated from field: string active_egress_id = 5;
+   */
+  activeEgressId: string;
+
+  /**
+   * @generated from field: string active_member = 6;
+   */
+  activeMember: string;
+};
+
+/**
+ * Describes the message postern.panel.v1.NodeChainUse.
+ * Use `create(NodeChainUseSchema)` to create a new message.
+ */
+export const NodeChainUseSchema: GenMessage<NodeChainUse> = /*@__PURE__*/
+  messageDesc(file_postern_panel_v1_egress, 21);
 
 /**
  * @generated from message postern.panel.v1.SetNodeDnsModeRequest
@@ -737,7 +877,7 @@ export type SetNodeDnsModeRequest = Message<"postern.panel.v1.SetNodeDnsModeRequ
  * Use `create(SetNodeDnsModeRequestSchema)` to create a new message.
  */
 export const SetNodeDnsModeRequestSchema: GenMessage<SetNodeDnsModeRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 19);
+  messageDesc(file_postern_panel_v1_egress, 22);
 
 /**
  * @generated from message postern.panel.v1.SetNodeDnsModeResponse
@@ -764,7 +904,7 @@ export type SetNodeDnsModeResponse = Message<"postern.panel.v1.SetNodeDnsModeRes
  * Use `create(SetNodeDnsModeResponseSchema)` to create a new message.
  */
 export const SetNodeDnsModeResponseSchema: GenMessage<SetNodeDnsModeResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 20);
+  messageDesc(file_postern_panel_v1_egress, 23);
 
 /**
  * ChainCheck is how the edge checks the members of a chain. A value that is 0,
@@ -816,7 +956,7 @@ export type ChainCheck = Message<"postern.panel.v1.ChainCheck"> & {
  * Use `create(ChainCheckSchema)` to create a new message.
  */
 export const ChainCheckSchema: GenMessage<ChainCheck> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 21);
+  messageDesc(file_postern_panel_v1_egress, 24);
 
 /**
  * Chain is an ordered list of egresses.
@@ -885,7 +1025,7 @@ export type Chain = Message<"postern.panel.v1.Chain"> & {
  * Use `create(ChainSchema)` to create a new message.
  */
 export const ChainSchema: GenMessage<Chain> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 22);
+  messageDesc(file_postern_panel_v1_egress, 25);
 
 /**
  * @generated from message postern.panel.v1.ListChainsRequest
@@ -905,7 +1045,7 @@ export type ListChainsRequest = Message<"postern.panel.v1.ListChainsRequest"> & 
  * Use `create(ListChainsRequestSchema)` to create a new message.
  */
 export const ListChainsRequestSchema: GenMessage<ListChainsRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 23);
+  messageDesc(file_postern_panel_v1_egress, 26);
 
 /**
  * @generated from message postern.panel.v1.ListChainsResponse
@@ -922,7 +1062,7 @@ export type ListChainsResponse = Message<"postern.panel.v1.ListChainsResponse"> 
  * Use `create(ListChainsResponseSchema)` to create a new message.
  */
 export const ListChainsResponseSchema: GenMessage<ListChainsResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 24);
+  messageDesc(file_postern_panel_v1_egress, 27);
 
 /**
  * @generated from message postern.panel.v1.GetChainRequest
@@ -939,7 +1079,7 @@ export type GetChainRequest = Message<"postern.panel.v1.GetChainRequest"> & {
  * Use `create(GetChainRequestSchema)` to create a new message.
  */
 export const GetChainRequestSchema: GenMessage<GetChainRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 25);
+  messageDesc(file_postern_panel_v1_egress, 28);
 
 /**
  * @generated from message postern.panel.v1.GetChainResponse
@@ -956,7 +1096,7 @@ export type GetChainResponse = Message<"postern.panel.v1.GetChainResponse"> & {
  * Use `create(GetChainResponseSchema)` to create a new message.
  */
 export const GetChainResponseSchema: GenMessage<GetChainResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 26);
+  messageDesc(file_postern_panel_v1_egress, 29);
 
 /**
  * @generated from message postern.panel.v1.CreateChainRequest
@@ -998,7 +1138,7 @@ export type CreateChainRequest = Message<"postern.panel.v1.CreateChainRequest"> 
  * Use `create(CreateChainRequestSchema)` to create a new message.
  */
 export const CreateChainRequestSchema: GenMessage<CreateChainRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 27);
+  messageDesc(file_postern_panel_v1_egress, 30);
 
 /**
  * @generated from message postern.panel.v1.CreateChainResponse
@@ -1015,7 +1155,7 @@ export type CreateChainResponse = Message<"postern.panel.v1.CreateChainResponse"
  * Use `create(CreateChainResponseSchema)` to create a new message.
  */
 export const CreateChainResponseSchema: GenMessage<CreateChainResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 28);
+  messageDesc(file_postern_panel_v1_egress, 31);
 
 /**
  * ChainMembers are the members of a chain, in their order.
@@ -1034,7 +1174,7 @@ export type ChainMembers = Message<"postern.panel.v1.ChainMembers"> & {
  * Use `create(ChainMembersSchema)` to create a new message.
  */
 export const ChainMembersSchema: GenMessage<ChainMembers> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 29);
+  messageDesc(file_postern_panel_v1_egress, 32);
 
 /**
  * @generated from message postern.panel.v1.UpdateChainRequest
@@ -1071,7 +1211,7 @@ export type UpdateChainRequest = Message<"postern.panel.v1.UpdateChainRequest"> 
  * Use `create(UpdateChainRequestSchema)` to create a new message.
  */
 export const UpdateChainRequestSchema: GenMessage<UpdateChainRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 30);
+  messageDesc(file_postern_panel_v1_egress, 33);
 
 /**
  * @generated from message postern.panel.v1.UpdateChainResponse
@@ -1088,7 +1228,7 @@ export type UpdateChainResponse = Message<"postern.panel.v1.UpdateChainResponse"
  * Use `create(UpdateChainResponseSchema)` to create a new message.
  */
 export const UpdateChainResponseSchema: GenMessage<UpdateChainResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 31);
+  messageDesc(file_postern_panel_v1_egress, 34);
 
 /**
  * @generated from message postern.panel.v1.DeleteChainRequest
@@ -1105,7 +1245,7 @@ export type DeleteChainRequest = Message<"postern.panel.v1.DeleteChainRequest"> 
  * Use `create(DeleteChainRequestSchema)` to create a new message.
  */
 export const DeleteChainRequestSchema: GenMessage<DeleteChainRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 32);
+  messageDesc(file_postern_panel_v1_egress, 35);
 
 /**
  * @generated from message postern.panel.v1.DeleteChainResponse
@@ -1118,7 +1258,7 @@ export type DeleteChainResponse = Message<"postern.panel.v1.DeleteChainResponse"
  * Use `create(DeleteChainResponseSchema)` to create a new message.
  */
 export const DeleteChainResponseSchema: GenMessage<DeleteChainResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 33);
+  messageDesc(file_postern_panel_v1_egress, 36);
 
 /**
  * @generated from message postern.panel.v1.SetNodeDefaultChainRequest
@@ -1143,7 +1283,7 @@ export type SetNodeDefaultChainRequest = Message<"postern.panel.v1.SetNodeDefaul
  * Use `create(SetNodeDefaultChainRequestSchema)` to create a new message.
  */
 export const SetNodeDefaultChainRequestSchema: GenMessage<SetNodeDefaultChainRequest> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 34);
+  messageDesc(file_postern_panel_v1_egress, 37);
 
 /**
  * @generated from message postern.panel.v1.SetNodeDefaultChainResponse
@@ -1170,7 +1310,7 @@ export type SetNodeDefaultChainResponse = Message<"postern.panel.v1.SetNodeDefau
  * Use `create(SetNodeDefaultChainResponseSchema)` to create a new message.
  */
 export const SetNodeDefaultChainResponseSchema: GenMessage<SetNodeDefaultChainResponse> = /*@__PURE__*/
-  messageDesc(file_postern_panel_v1_egress, 35);
+  messageDesc(file_postern_panel_v1_egress, 38);
 
 /**
  * EgressService keeps the egresses: the ways out to Telegram that the egress
@@ -1298,8 +1438,11 @@ export const EgressService: GenService<{
     output: typeof RefreshSubscriptionResponseSchema;
   },
   /**
-   * GetNodeEgressHealth returns the health of the members of the chains of a
-   * node, as the node reported it last.
+   * GetNodeEgressHealth returns the health of a node by egress, as the node
+   * reported it last: one row per egress that the node can use, with the
+   * chains of the node that list it and whether the node checks it, and one
+   * line per chain that the node uses, with the egress that it goes out
+   * through now.
    *
    * @generated from rpc postern.panel.v1.EgressService.GetNodeEgressHealth
    */
