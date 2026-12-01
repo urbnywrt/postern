@@ -76,7 +76,7 @@ export function makeChain(init: ChainInit = {}): Chain {
 export interface EgressOptions {
   egresses?: EgressInit[];
   chains?: ChainInit[];
-  /** What the nodes reported of the health of their chains, by node id. */
+  /** What the panel answers of the health of the egresses of the nodes, by node id. */
   health?: Record<string, HealthInit>;
 }
 
@@ -258,11 +258,13 @@ export function createFakeEgress(
       const at = BigInt(now());
       report.nodeStatus = report.nodeStatus === "" ? node.status : report.nodeStatus;
       report.stale ||= node.status !== "online" || at - report.reportedUnix > limit;
-      for (const m of report.members) {
-        if (m.egressKind === "") {
-          m.egressKind = state.egresses.find((e) => e.id === m.egressId)?.kind ?? (m.egressId === "direct" ? "direct" : "");
+      for (const e of report.egresses) {
+        if (e.egressKind === "") {
+          e.egressKind = state.egresses.find((known) => known.id === e.egressId)?.kind ?? (e.egressId === "direct" ? "direct" : "");
         }
-        m.stale ||= report.stale || (m.checkedUnix > 0n && at - m.checkedUnix > limit);
+        for (const m of e.members) {
+          m.stale ||= report.stale || (m.checkedUnix > 0n && at - m.checkedUnix > limit);
+        }
       }
       return report;
     }),

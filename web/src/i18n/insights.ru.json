@@ -205,7 +205,8 @@
       "latencyMax": "Наибольшая",
       "exitChanges": "Смены выходного IP",
       "exitUnknown": "Выходной IP неизвестен.",
-      "exitSteady": "Выходной IP весь период был {{ip}}."
+      "exitSteady": "Выходной IP весь период был {{ip}}.",
+      "checkOnly": "только проверка / {{member}}"
     },
     "attribution": {
       "text": "IP Geolocation by DB-IP"

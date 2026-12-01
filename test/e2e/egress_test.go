@@ -658,9 +658,13 @@ func (e *env) waitMembers(a *api, nodeID, chainID string, names, want map[string
 				return false, "", fmt.Errorf("GetNodeEgressHealth: %w", err)
 			}
 			have := map[string]string{}
-			for _, m := range r.Msg.GetMembers() {
-				if m.GetChainId() == chainID {
-					have[m.GetEgressId()] = m.GetStatus()
+			for _, eg := range r.Msg.GetEgresses() {
+				inChain := slices.ContainsFunc(eg.GetUses(), func(u *panelv1.EgressUse) bool { return u.GetChainId() == chainID })
+				if !inChain {
+					continue
+				}
+				for _, m := range eg.GetMembers() {
+					have[eg.GetEgressId()] = m.GetStatus()
 				}
 			}
 			status := "the node reports " + describeMembers(have, names)

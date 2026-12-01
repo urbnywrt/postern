@@ -17,6 +17,9 @@ import { ChartCaption, StatsCard } from "./StatsCard";
 
 type EgressRange = (typeof EGRESS_RANGES)[number];
 
+/** The chain under which a node checks the egresses that it can use but none of its chains has. */
+const CHECK_CHAIN = "check";
+
 /** A member's hours over 30 days are 720 bars; fewer fit in a card. */
 const MAX_BARS = 240;
 
@@ -72,12 +75,19 @@ function Members({ nodeId, data }: { nodeId: string; data: EgressHistoryResponse
     );
   }
   const chainName = (id: string) => chains.data?.find((chain) => chain.id === id)?.name ?? id;
+  // A member that the node checks only (chain "check") and that a chain of the node also has is shown under that chain alone.
+  const inChains = new Set(data.members.filter((m) => m.chainId !== CHECK_CHAIN).map((m) => m.memberKey));
+  const members = data.members.filter((m) => m.chainId !== CHECK_CHAIN || !inChains.has(m.memberKey));
+  const title = (member: MemberHistory) =>
+    member.chainId === CHECK_CHAIN
+      ? t("insights.egressHistory.checkOnly", { member: member.memberKey })
+      : `${chainName(member.chainId)} / ${member.memberKey}`;
   return (
     <Stack gap="md">
-      {data.members.map((member) => (
+      {members.map((member) => (
         <MemberCard
           key={`${member.chainId} ${member.memberKey}`}
-          title={`${chainName(member.chainId)} / ${member.memberKey}`}
+          title={title(member)}
           member={member}
           frame={data}
         />

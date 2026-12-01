@@ -203,7 +203,8 @@
       "latencyMax": "Highest",
       "exitChanges": "Exit IP changes",
       "exitUnknown": "No exit IP is known.",
-      "exitSteady": "The exit IP stayed {{ip}} over the range."
+      "exitSteady": "The exit IP stayed {{ip}} over the range.",
+      "checkOnly": "checks only / {{member}}"
     },
     "attribution": {
       "text": "IP Geolocation by DB-IP"

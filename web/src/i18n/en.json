@@ -850,26 +850,46 @@
   },
   "egressHealth": {
     "title": "Egress health",
-    "intro": "How the members of the chains of the node are doing, as the node reported it last: the edge asks a datacenter of Telegram through each of them.",
-    "empty": "The node has not reported the health of its chains since the panel started.",
+    "intro": "Every egress that the node can use, as the node reported it last: the edge asks a datacenter of Telegram through each of them. A node with an agent of v1.0.2 or newer also checks the egresses that none of its chains has.",
+    "empty": "The node has not reported the health of its egresses since the panel started.",
     "reported": "Reported {{when}}",
     "stale": "Stale",
     "staleReport": "The node has not reported its checks for longer than three of their intervals (at least 2 minutes): these are the last values that it reported.",
     "nodeOffline": "The node is not online: these are the last values that it reported, and they may no longer hold.",
-    "direct": "Direct",
+    "directEgress": "Direct (no chain)",
+    "implicitChain": "no chain",
     "latency": "{{ms}} ms",
+    "usedIn": "{{chain}} · #{{n}}",
+    "checksOnly": "— checks only",
+    "chain": {
+      "default": "Default chain “{{chain}}”: now through {{egress}}",
+      "fallback": ", then {{next}} if it fails",
+      "other": "“{{chain}}” ({{proxies}}): now through {{egress}}",
+      "none": "“{{chain}}”: no egress works",
+      "implicit": "No chain set: the node goes out directly"
+    },
     "columns": {
-      "chain": "Chain",
       "egress": "Egress",
       "status": "Status",
       "latency": "Latency",
       "exitIp": "Exit IP",
-      "checked": "Checked"
+      "checked": "Checked",
+      "usedIn": "Used in"
     },
     "status": {
       "up": "Up",
       "down": "Down",
       "unknown": "Not checked yet"
+    },
+    "phase": {
+      "starting": "Starting",
+      "failed": "Failed"
+    },
+    "coverage": {
+      "notYet": "not checked yet",
+      "agentTooOld": "not checked: update the agent",
+      "unsupported": "the node cannot run this egress: update the agent",
+      "unusable": "the egress's parameters cannot be read"
     }
   },
   "settings": {

@@ -144,6 +144,23 @@ describe("EgressHistory", () => {
     expect(member.getByText(t("insights.egressHistory.exitSteady", { ip: "203.0.113.10" }))).toBeInTheDocument();
   });
 
+  it("shows a member that the node only checks once, titled so, and leaves out the check of a member of a chain", async () => {
+    const { panel } = open();
+    panel.insights.egressHistory.set("node-a", [
+      { chainId: "chain-1", memberKey: "warp-1", hours: [hour(1, "203.0.113.10")] },
+      { chainId: "check", memberKey: "warp-1", hours: [hour(1, "203.0.113.10")] },
+      { chainId: "check", memberKey: "psiphon-1", hours: [hour(1, "198.51.100.7")] },
+    ]);
+    renderWithProviders(<EgressHistory nodeId="node-a" />, { transport: panel.transport });
+
+    await region("Via WARP / warp-1");
+    const only = await region(t("insights.egressHistory.checkOnly", { member: "psiphon-1" }));
+    expect(only.getByText("198.51.100.7", { exact: false })).toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "Via WARP / warp-1" })).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: t("insights.egressHistory.checkOnly", { member: "warp-1" }) })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "check / warp-1" })).not.toBeInTheDocument();
+  });
+
   it("says that no member was checked, and offers ranges up to 30 days", async () => {
     const { panel, user } = open();
     renderWithProviders(<EgressHistory nodeId="node-a" />, { transport: panel.transport });

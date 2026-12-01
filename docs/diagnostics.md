@@ -182,6 +182,13 @@ Telegram**; the first failing link is the one to repair.
 | `egress.dc` (full) | a datacenter answers through the proxy's SOCKS port | | none does | `change_egress` |
 | `egress.me` (full, middle proxies) | `getProxySecret` answers 200 through the SOCKS port | | fails | `change_egress` |
 
+`egress.member` looks at the default chain of the node and the chains of its enabled proxies only.
+A node with an agent of v1.0.2 or newer also keeps and checks every other egress that it can use
+(the shared ones and its own), so that the "Egress health" table of its "Egresses" tab shows them
+all; such an egress never carries traffic and never makes `egress.member` warn or fail. It costs
+an instance of its provider (Xray or psiphon-core) per egress on every node that
+can use it. An older agent does not check them: the table says to update it.
+
 ### WEB proxies
 
 `web.cert` (the certificate is valid for the domain, at least 14 days left; warn under 14, fail
