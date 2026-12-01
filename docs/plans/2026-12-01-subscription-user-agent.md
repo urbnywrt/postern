@@ -20,7 +20,7 @@
 - The JSON field is exactly `user_agent`, written with `omitempty`: an egress without one has `params_json` byte-for-byte as before.
 - A User-Agent is valid when, after trimming spaces, it has at most 256 bytes and only bytes 0x20–0x7E. Empty means the default.
 - The default User-Agent of a subscription fetch is exactly `"postern-node/" + cmp.Or(version, "dev")`, the one `download.go` sends.
-- The middle-proxy list (`meaddrs.go`) keeps `User-Agent: Mozilla/5.0`.
+- The fetches from Telegram keep `User-Agent: Mozilla/5.0`: the middle-proxy list (`meaddrs.go`) and getProxySecret (`gate.go`).
 - UI copy is in Russian and English (`web/src/i18n/ru.json`, `en.json`). The Russian copy is given verbatim in Task 2.
 
 ## Review Focus
@@ -28,7 +28,7 @@
 1. **Egress without a User-Agent.** Its `params_json` and the node state stay exactly as today, so no node sees a change. Pinned in Tasks 1 and 2.
 2. **A new User-Agent whose fetch fails.** The servers fetched before stay, and the egress keeps serving. Pinned in Task 1.
 3. **The agent upgrade.** A subscription fetched before the upgrade has no recorded User-Agent, and it is fetched once again with `postern-node/<version>`. A failure keeps its servers. Pinned in Task 1.
-4. **A User-Agent change with the same servers.** It restarts neither the provider instance nor any proxy. Pinned in Task 1, since the instance hash does not take params, and in Task 2 by a change-hook test.
+4. **A User-Agent change with the same servers.** It does not restart the provider instance: the instance hash takes the rendered members, not the params. Pinned in Task 1. Like every egress edit, it still runs the before and after diagnostics hooks on the nodes that use the egress, and that is wanted.
 5. **New version breaks an egress that served.** The old generation keeps serving and reports `failed_version` = target, and the step fails as before. Pinned in Task 3.
 
 ---
@@ -43,7 +43,7 @@
   - `refreshLists` builds the key with the effective User-Agent;
   - `refreshSubscription` treats a recorded User-Agent different from the effective one as due, like another nonce, and records it on success;
   - `fetch`/`get` take the User-Agent as a parameter;
-  - the constant `fetchUserAgent` becomes `meUserAgent = "Mozilla/5.0"`, used by `meaddrs.go` and `gate.go`.
+  - the constant `fetchUserAgent` becomes `telegramUserAgent = "Mozilla/5.0"`, used by `meaddrs.go` and `gate.go`.
 - Modify: `internal/node/reconcile/meaddrs.go`, `internal/node/reconcile/gate.go` (pass or use `meUserAgent`).
 - Modify: `internal/node/reconcile/egress.go:751` (copy `SubscriptionUserAgent` where the other subscription fields are copied).
 - Test: `internal/node/reconcile/subscriptions_test.go`.
@@ -65,6 +65,7 @@
     - the same UA again → no fetch.
   - `TestSubscriptionKeptWhenAnotherUserAgentFails`: with UA `b` the server answers 502 → the cached body stays, the members are unchanged, and the event says `the servers fetched before stay`.
   - `TestSubscriptionRecordWithoutUserAgentIsFetchedAgain`: a runtime record with `SubscriptionURL` and nonce set and `SubscriptionUserAgent` empty, fetched 1 min ago → fetched again at once with the default.
+  - `TestUserAgentChangeKeepsTheInstance`: a serving subscription egress is fetched again for a new UA, and the server returns the same body. The egress keeps its instance generation, and no `egress_starting` event comes.
   - `TestMEAddrsKeepMozilla`: the middle-proxy fetch still sends `Mozilla/5.0`.
 
 - [ ] **Step 2: Run them, see them fail**
@@ -95,7 +96,7 @@ Expected: PASS.
   - `fieldsOf` for xray-subscription allows `user_agent`;
   - `paramsJSON` trims and takes it from the request (not from `stored`: it is not a secret, and an empty one clears it);
   - `paramsView` returns it.
-- Test: `internal/panel/egress/params_test.go`, and a change-hook test in `internal/panel/egress/changehooks_test.go`.
+- Test: `internal/panel/egress/params_test.go` (or the package's existing test file for params).
 - Modify: `web/src/components/EgressForm.tsx` and `EgressForm.test.tsx`: a `TextInput` «User-Agent» under the servers select of an xray-subscription egress. The form state gets `userAgent`, and validation applies the same rule (≤ 256 bytes, printable ASCII).
 - Modify: `web/src/i18n/ru.json` and `en.json` under `egress.form`:
   - `userAgent`: ru «User-Agent», en "User-Agent";
@@ -114,7 +115,6 @@ Expected: PASS.
     - an update without `url` and with a UA keeps the stored URL;
     - `paramsView` returns the UA;
     - a UA with a tab → `errParams`.
-  - `TestUserAgentChangeRunsNoProxyHook`: changing only the UA of a subscription egress in a chain a proxy uses calls no proxy restart hook. Follow the shape of the existing tests in `changehooks_test.go`.
   - Vitest:
     - the form of an xray-subscription egress shows «User-Agent», sends `userAgent`, and shows the stored value when editing;
     - a value with a line break shows `userAgentInvalid`;
