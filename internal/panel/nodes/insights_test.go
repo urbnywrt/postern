@@ -9,6 +9,7 @@ import (
 
 	nodev1 "github.com/urbnywrt/postern/gen/go/postern/node/v1"
 	"github.com/urbnywrt/postern/gen/go/postern/node/v1/nodev1connect"
+	"github.com/urbnywrt/postern/internal/panel/proxies"
 	"github.com/urbnywrt/postern/internal/panel/store"
 )
 
@@ -226,4 +227,40 @@ func TestManagerRestatesANodeThatComesWithTheCheckCapability(t *testing.T) {
 		got := p.node(n.ID)
 		return slices.Contains(got.HostInfo.Capabilities, "egress-check-all") && got.DesiredGeneration == 1 && slices.Contains(b.generations(), 1)
 	})
+}
+
+// A node update stores the answers of GetInfo itself (StoreInfo): an agent
+// that comes back reporting egress-check-all there gets a new state once, and
+// the reconnect that follows raises nothing more.
+func TestStoreInfoRestatesOnceForTheCheckCapability(t *testing.T) {
+	p := newTestPanel(t)
+	f := newFakeNode(t, nil)
+	n := p.addNode("edge-1", f)
+	p.modify(n.ID, func(n *store.Node) { n.HostInfo.Capabilities = []string{"faketls"} })
+	info := &nodev1.GetInfoResponse{AgentVersion: "1.2.3", Arch: "amd64", Capabilities: []string{"faketls", "egress-check-all"}}
+	m := p.newManager()
+	for i, want := range []uint64{1, 1} {
+		if err := m.StoreInfo(context.Background(), n.ID, info); err != nil {
+			t.Fatalf("StoreInfo %d: %v", i, err)
+		}
+		if got := p.node(n.ID).DesiredGeneration; got != want {
+			t.Fatalf("after StoreInfo %d: generation %d, want %d", i, got, want)
+		}
+	}
+	f.setInfo(info)
+	b := &fakeBuilder{}
+	m.SetStateBuilder(b)
+	m.Start(context.Background())
+	waitFor(t, "the state of generation 1 at the node", func() bool { return slices.Contains(b.generations(), 1) })
+	p.waitStatus(n.ID, store.NodeStatusOnline)
+	if got := p.node(n.ID).DesiredGeneration; got != 1 {
+		t.Errorf("after the reconnect: generation %d, want 1", got)
+	}
+}
+
+// The package keeps its own copy of the capability: it is the one of proxies.
+func TestTheCheckCapabilityIsTheOneOfProxies(t *testing.T) {
+	if capEgressCheckAll != proxies.CapEgressCheckAll {
+		t.Errorf("capEgressCheckAll = %q, want proxies.CapEgressCheckAll %q", capEgressCheckAll, proxies.CapEgressCheckAll)
+	}
 }

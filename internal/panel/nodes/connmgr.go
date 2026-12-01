@@ -292,18 +292,52 @@ func (m *Manager) noteRecord(nodeID string, rec *nodev1.WatchResponse) {
 
 // StoreInfo stores what a node said about itself in an answer of GetInfo that
 // someone else asked for (a node update), as the manager stores its own
-// answers. It writes only a change.
+// answers. It writes only a change; one that needs a new state for the node
+// (restateWhy) raises its desired generation, and its runner is woken to push
+// it, as an edit of an admin would.
 func (m *Manager) StoreInfo(ctx context.Context, nodeID string, info *nodev1.GetInfoResponse) error {
-	_, err := m.db.ModifyNode(ctx, nodeID, func(n *store.Node) error {
-		if changed, _ := takeInfo(n, info); !changed {
+	var why string
+	n, err := m.db.ModifyNode(ctx, nodeID, func(n *store.Node) error {
+		before := *n
+		changed, _ := takeInfo(n, info)
+		why = restateWhy(&before, n)
+		if !changed {
 			return errUnchanged
 		}
 		return nil
 	})
-	if errors.Is(err, errUnchanged) {
+	switch {
+	case errors.Is(err, errUnchanged):
+		return nil
+	case err != nil:
+		return err
+	case why == "":
 		return nil
 	}
-	return err
+	if _, err := m.restate(ctx, m.log.With("node", nodeID), n, why); err != nil {
+		return err
+	}
+	m.Notify(nodeID)
+	return nil
+}
+
+// restate raises the desired generation of node n, as stored, after what it
+// said about itself changed what its state holds (restateWhy, which gives
+// why): the addresses that it lets probe its proxies
+// (NodeSettings.probe_sources), or its check chain. It returns n with the new
+// generation.
+func (m *Manager) restate(ctx context.Context, log *slog.Logger, n *store.Node, why string) (*store.Node, error) {
+	gen, err := m.db.NextNodeGeneration(ctx, n.ID)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, errNodeGone
+	case err != nil:
+		return nil, fmt.Errorf("raise the generation after %s: %w", why, err)
+	}
+	log.Info(why+"; the node gets a new state", "panel_addrs", n.PanelAddrs, "generation", gen)
+	next := *n
+	next.DesiredGeneration = gen
+	return &next, nil
 }
 
 // SetBackoff sets the shortest and the longest wait before the manager
@@ -973,23 +1007,9 @@ func (r *runner) connected(ctx context.Context, info *nodev1.GetInfoResponse) (*
 	return n, nil
 }
 
-// restate raises the desired generation of the node after what it said about
-// itself changed what its state holds (restateWhy, which gives why): the
-// addresses that it lets probe its proxies (NodeSettings.probe_sources), or
-// its check chain. n is the node as stored; it is returned with the new
-// generation.
+// restate is Manager.restate for the node of the runner.
 func (r *runner) restate(ctx context.Context, n *store.Node, why string) (*store.Node, error) {
-	gen, err := r.m.db.NextNodeGeneration(ctx, r.id)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		return nil, errNodeGone
-	case err != nil:
-		return nil, fmt.Errorf("raise the generation after %s: %w", why, err)
-	}
-	r.log.Info(why+"; the node gets a new state", "panel_addrs", n.PanelAddrs, "generation", gen)
-	next := *n
-	next.DesiredGeneration = gen
-	return &next, nil
+	return r.m.restate(ctx, r.log, n, why)
 }
 
 // storeInfo stores what the node said about itself in an answer of GetInfo
@@ -1463,8 +1483,8 @@ func takeInfo(n *store.Node, info *nodev1.GetInfoResponse) (changed, restate boo
 }
 
 // capEgressCheckAll is the capability of a node that takes the check chain of
-// its egresses (proxies.CapEgressCheckAll; this package does not import that
-// one).
+// its egresses: proxies.CapEgressCheckAll, which this package does not import
+// (a test pins the two equal).
 const capEgressCheckAll = "egress-check-all"
 
 // restateWhy says why a node needs a new state after its record went from
