@@ -58,7 +58,7 @@ const FIELDS_OF: Record<string, TKey[]> = {
   socks5: ["egress.form.addr", "egress.form.username", "egress.form.password"],
   http: ["egress.form.addr", "egress.form.username", "egress.form.password"],
   "xray-uri": ["egress.form.uri"],
-  "xray-subscription": ["egress.form.url", "egress.form.select"],
+  "xray-subscription": ["egress.form.url", "egress.form.select", "egress.form.userAgent"],
   warp: [],
   psiphon: ["egress.form.country"],
 };
@@ -141,6 +141,44 @@ describe("EgressForm: the fields of each kind", () => {
     });
     expect(panel.rpc.createEgress.mock.calls[0]?.[0]).toEqual(
       createRequest({ name: "Subscription", kind: "xray-subscription", params: { url: SUB_URL, select: "name:Germany" } }),
+    );
+  });
+
+  it("sends the User-Agent of a subscription, trimmed", async () => {
+    const { panel, user } = open();
+    await user.type(field("egress.form.name"), "Subscription");
+    await choose(user, "egress.form.kind", t("egress.kinds.xraySubscription"));
+    await user.type(field("egress.form.url"), SUB_URL);
+    expect(screen.getByText(t("egress.form.userAgentHint"))).toBeInTheDocument();
+    await user.type(field("egress.form.userAgent"), " v2rayA/2.2 ");
+    await user.click(button("egress.form.create"));
+
+    await waitFor(() => {
+      expect(panel.rpc.createEgress).toHaveBeenCalledTimes(1);
+    });
+    expect(panel.rpc.createEgress.mock.calls[0]?.[0]).toEqual(
+      createRequest({ name: "Subscription", kind: "xray-subscription", params: { url: SUB_URL, select: "all", userAgent: "v2rayA/2.2" } }),
+    );
+  });
+
+  it("shows the stored User-Agent of a subscription, and clears it when it is emptied", async () => {
+    const egress = makeEgress({
+      id: "eg-ua",
+      name: "Sub",
+      kind: "xray-subscription",
+      masked: "https://sub.example.com",
+      params: { select: "all", userAgent: "clash-verge/1.0" },
+    });
+    const { panel, user } = open(egress);
+    expect(field("egress.form.userAgent")).toHaveValue("clash-verge/1.0");
+
+    await user.clear(field("egress.form.userAgent"));
+    await user.click(button("egress.form.save"));
+    await waitFor(() => {
+      expect(panel.rpc.updateEgress).toHaveBeenCalledTimes(1);
+    });
+    expect(panel.rpc.updateEgress.mock.calls[0]?.[0]).toEqual(
+      create(UpdateEgressRequestSchema, { id: "eg-ua", params: { select: "all" } }),
     );
   });
 
@@ -301,6 +339,10 @@ describe("EgressForm: the fields of each kind", () => {
     ["a subscription without a URL", "xray-subscription", "egress.form.url", "", t("validation.required")],
     ["a subscription URL of more than 2048 bytes", "xray-subscription", "egress.form.url", `${SUB_URL}/${"a".repeat(2048)}`, t("validation.bytesLong", { max: 2048 })],
     ["a subscription URL with a space", "xray-subscription", "egress.form.url", `${SUB_URL} x`, t("validation.urlSpaces")],
+    // An input drops a line break that is typed or pasted; a tab is a control character that gets through.
+    ["a User-Agent with a tab", "xray-subscription", "egress.form.userAgent", "v2rayA\t2.2", t("egress.form.userAgentInvalid")],
+    ["a User-Agent of more than 256 bytes", "xray-subscription", "egress.form.userAgent", "a".repeat(257), t("egress.form.userAgentInvalid")],
+    ["a User-Agent out of printable ASCII", "xray-subscription", "egress.form.userAgent", "клиент", t("egress.form.userAgentInvalid")],
   ] as const)("refuses %s before it calls the panel", async (_name, kind, key, text, message) => {
     const { panel, user } = open();
     await user.type(field("egress.form.name"), "x");

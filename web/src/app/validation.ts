@@ -58,6 +58,7 @@ export type ValidationError =
   | "urlLong"
   | "urlSpaces"
   | "selectLong"
+  | "userAgent"
   | "checkInterval"
   | "checkTimeout"
   | "checkThreshold"
@@ -204,6 +205,8 @@ export function validationMessage(t: TFunction, error: ValidationError | null): 
       return t("validation.urlSpaces");
     case "selectLong":
       return t("validation.bytesLong", { max: MAX_SELECT_NAME_BYTES });
+    case "userAgent":
+      return t("egress.form.userAgentInvalid");
     case "checkInterval":
       return t("validation.checkInterval", { max: MAX_CHECK_INTERVAL });
     case "checkTimeout":

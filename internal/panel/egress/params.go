@@ -32,7 +32,7 @@ var fieldsOf = map[string][]string{
 	store.EgressKindSOCKS5:           {"addr", "username", "password"},
 	store.EgressKindHTTP:             {"addr", "username", "password"},
 	store.EgressKindXrayURI:          {"uri"},
-	store.EgressKindXraySubscription: {"url", "select"},
+	store.EgressKindXraySubscription: {"url", "select", "user_agent"},
 	store.EgressKindWARP:             nil,
 	store.EgressKindPsiphon:          {"country", "propagation_channel_id", "sponsor_id"},
 }
@@ -60,8 +60,9 @@ type (
 		URI string `json:"uri"`
 	}
 	subscriptionJSON struct {
-		URL    string `json:"url"`
-		Select string `json:"select"`
+		URL       string `json:"url"`
+		Select    string `json:"select"`
+		UserAgent string `json:"user_agent,omitempty"`
 	}
 	psiphonJSON struct {
 		Country              string `json:"country"`
@@ -90,6 +91,7 @@ func paramsJSON(kind string, p *panelv1.EgressParams, stored string) (string, er
 		"interface": p.GetInterface(), "bind_ip": p.GetBindIp(), "addr": p.GetAddr(), "username": p.GetUsername(),
 		"password": p.GetPassword(), "uri": p.GetUri(), "url": p.GetUrl(), "select": p.GetSelect(), "country": p.GetCountry(),
 		"propagation_channel_id": p.GetPropagationChannelId(), "sponsor_id": p.GetSponsorId(),
+		"user_agent": p.GetUserAgent(),
 	}
 	for _, name := range slices.Sorted(maps.Keys(given)) {
 		if given[name] != "" && !slices.Contains(allowed, name) {
@@ -125,9 +127,12 @@ func paramsJSON(kind string, p *panelv1.EgressParams, stored string) (string, er
 	case store.EgressKindXraySubscription:
 		var old subscriptionJSON
 		_ = json.Unmarshal([]byte(stored), &old)
+		// The User-Agent is no secret, so it comes from the request alone:
+		// the form sends the one the egress has, and an empty one clears it.
 		v = subscriptionJSON{
-			URL:    cmp.Or(strings.TrimSpace(p.GetUrl()), old.URL),
-			Select: cmp.Or(strings.TrimSpace(p.GetSelect()), state.SelectAll),
+			URL:       cmp.Or(strings.TrimSpace(p.GetUrl()), old.URL),
+			Select:    cmp.Or(strings.TrimSpace(p.GetSelect()), state.SelectAll),
+			UserAgent: strings.TrimSpace(p.GetUserAgent()),
 		}
 	case store.EgressKindWARP:
 		v = struct{}{}
@@ -218,7 +223,7 @@ func paramsView(kind, raw string) (view *panelv1.EgressParams, passwordSet bool)
 	case store.EgressKindXraySubscription:
 		var d subscriptionJSON
 		if json.Unmarshal([]byte(raw), &d) == nil {
-			view.Select = cmp.Or(d.Select, state.SelectAll)
+			view.Select, view.UserAgent = cmp.Or(d.Select, state.SelectAll), d.UserAgent
 		}
 	case store.EgressKindPsiphon:
 		var d psiphonJSON

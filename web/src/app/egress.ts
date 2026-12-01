@@ -29,7 +29,7 @@ export const KIND_FIELDS: Record<EgressKind, readonly (keyof EgressParamsVars)[]
   socks5: ["addr", "username", "password"],
   http: ["addr", "username", "password"],
   "xray-uri": ["uri"],
-  "xray-subscription": ["url", "select"],
+  "xray-subscription": ["url", "select", "userAgent"],
   warp: [],
   psiphon: ["country", "propagationChannelId", "sponsorId"],
 };

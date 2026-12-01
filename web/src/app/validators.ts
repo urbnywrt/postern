@@ -246,6 +246,8 @@ export const MAX_HTTP_CREDENTIAL_BYTES = 1024;
 export const MAX_SUBSCRIPTION_URL_BYTES = 2048;
 /** The longest text that a selection of the servers of a subscription by name looks for. */
 export const MAX_SELECT_NAME_BYTES = 128;
+/** The longest User-Agent that a node fetches a subscription with. */
+export const MAX_USER_AGENT_BYTES = 256;
 /** The longest name of a network interface of Linux (IFNAMSIZ less its NUL). */
 const MAX_INTERFACE_LENGTH = 15;
 export const MAX_CHECK_INTERVAL = 3600; // seconds
@@ -395,6 +397,25 @@ export function validateSelectName(value: string): ValidationError | null {
     return "required";
   }
   return byteCount(text) > MAX_SELECT_NAME_BYTES ? "selectLong" : null;
+}
+
+/**
+ * The User-Agent that a node fetches a subscription with: empty (the default
+ * of the node), or at most 256 bytes of printable ASCII once trimmed
+ * (internal/node/state: ParseSubscriptionParams).
+ */
+export function validateUserAgent(value: string): ValidationError | null {
+  const ua = value.trim();
+  if (byteCount(ua) > MAX_USER_AGENT_BYTES) {
+    return "userAgent";
+  }
+  for (let i = 0; i < ua.length; i++) {
+    const c = ua.charCodeAt(i);
+    if (c < 0x20 || c > 0x7e) {
+      return "userAgent";
+    }
+  }
+  return null;
 }
 
 /** A value of the check of a chain: a whole number from 0 (the default of the node, also when empty) to `max`. */

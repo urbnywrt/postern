@@ -99,7 +99,7 @@ service EgressService {
 //   socks5, http       addr (host:port), username, password (both may be empty)
 //   xray-uri           uri
 //   xray-subscription  url, select ("all", also what empty means; "first";
-//                      "name:<text>")
+//                      "name:<text>"), user_agent (may be empty)
 //   warp               none
 //   psiphon            country (two letters, or empty: any country)
 //
@@ -139,6 +139,10 @@ message EgressParams {
   // a client without a partner agreement (FFFFFFFFFFFFFFFF).
   string propagation_channel_id = 10;
   string sponsor_id = 11;
+  // user_agent is the User-Agent that a node fetches the subscription of an
+  // xray-subscription egress with; empty for postern-node/<version>. At most
+  // 256 bytes of printable ASCII. Not a secret.
+  string user_agent = 12;
 }
 
 // Egress is one way out to Telegram.

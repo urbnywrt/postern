@@ -33,6 +33,7 @@ import {
   validateSourceIp,
   validateStoredPassword,
   validateSubscriptionUrl,
+  validateUserAgent,
 } from "../app/validators";
 import type { Egress, ValidateEgressResponse } from "../gen/postern/panel/v1/egress_pb";
 import { ChangeCheckNotice } from "./ChangeCheckNotice";
@@ -53,6 +54,8 @@ interface Values {
   /** all, first or name; name takes selectText. */
   select: string;
   selectText: string;
+  /** The User-Agent of a subscription; empty for the default of the node. */
+  userAgent: string;
   country: string;
   /** The Psiphon partner ids of a psiphon egress: both or neither. */
   propagationChannelId: string;
@@ -82,6 +85,7 @@ function initialOf(egress: Egress | undefined): Values {
     url: "",
     select: byName ? "name" : select === "first" ? "first" : "all",
     selectText: byName ? select.slice("name:".length) : "",
+    userAgent: p?.userAgent ?? "",
     country: p?.country ?? "",
     propagationChannelId: p?.propagationChannelId ?? "",
     sponsorId: p?.sponsorId ?? "",
@@ -107,6 +111,7 @@ function paramsOf(v: Values): EgressParamsVars {
     country: has(v, "country") ? v.country : "",
     propagationChannelId: has(v, "propagationChannelId") ? v.propagationChannelId.trim().toUpperCase() : "",
     sponsorId: has(v, "sponsorId") ? v.sponsorId.trim().toUpperCase() : "",
+    userAgent: has(v, "userAgent") ? v.userAgent.trim() : "",
   };
 }
 
@@ -186,6 +191,7 @@ export function EgressForm({ egress, onDone, onCancel }: EgressFormProps) {
       uri: has(v, "uri") && !editing && v.uri.trim() === "" ? "required" : null,
       url: has(v, "url") ? validateSubscriptionUrl(v.url, !editing) : null,
       selectText: has(v, "select") && v.select === "name" ? validateSelectName(v.selectText) : null,
+      userAgent: has(v, "userAgent") ? validateUserAgent(v.userAgent) : null,
       propagationChannelId: has(v, "propagationChannelId") ? validatePartnerId(v.propagationChannelId, v.sponsorId) : null,
       sponsorId: has(v, "sponsorId") ? validatePartnerId(v.sponsorId, v.propagationChannelId) : null,
     };
@@ -369,6 +375,15 @@ export function EgressForm({ egress, onDone, onCancel }: EgressFormProps) {
             />
             {values.select === "name" ? (
               <TextInput label={t("egress.form.selectText")} autoComplete="off" {...fields.bind("selectText")} />
+            ) : null}
+            {has(values, "userAgent") ? (
+              <TextInput
+                label={t("egress.form.userAgent")}
+                description={t("egress.form.userAgentHint")}
+                autoComplete="off"
+                spellCheck={false}
+                {...fields.bind("userAgent")}
+              />
             ) : null}
           </>
         ) : null}

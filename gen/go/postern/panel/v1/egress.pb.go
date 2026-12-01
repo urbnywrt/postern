@@ -28,7 +28,7 @@ const (
 //	socks5, http       addr (host:port), username, password (both may be empty)
 //	xray-uri           uri
 //	xray-subscription  url, select ("all", also what empty means; "first";
-//	                   "name:<text>")
+//	                   "name:<text>"), user_agent (may be empty)
 //	warp               none
 //	psiphon            country (two letters, or empty: any country)
 //
@@ -69,8 +69,12 @@ type EgressParams struct {
 	// a client without a partner agreement (FFFFFFFFFFFFFFFF).
 	PropagationChannelId string `protobuf:"bytes,10,opt,name=propagation_channel_id,json=propagationChannelId,proto3" json:"propagation_channel_id,omitempty"`
 	SponsorId            string `protobuf:"bytes,11,opt,name=sponsor_id,json=sponsorId,proto3" json:"sponsor_id,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// user_agent is the User-Agent that a node fetches the subscription of an
+	// xray-subscription egress with; empty for postern-node/<version>. At most
+	// 256 bytes of printable ASCII. Not a secret.
+	UserAgent     string `protobuf:"bytes,12,opt,name=user_agent,json=userAgent,proto3" json:"user_agent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EgressParams) Reset() {
@@ -176,6 +180,13 @@ func (x *EgressParams) GetPropagationChannelId() string {
 func (x *EgressParams) GetSponsorId() string {
 	if x != nil {
 		return x.SponsorId
+	}
+	return ""
+}
+
+func (x *EgressParams) GetUserAgent() string {
+	if x != nil {
+		return x.UserAgent
 	}
 	return ""
 }
@@ -2520,7 +2531,7 @@ var File_postern_panel_v1_egress_proto protoreflect.FileDescriptor
 
 const file_postern_panel_v1_egress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dpostern/panel/v1/egress.proto\x12\x10postern.panel.v1\x1a\x1cpostern/panel/v1/nodes.proto\"\xbc\x02\n" +
+	"\x1dpostern/panel/v1/egress.proto\x12\x10postern.panel.v1\x1a\x1cpostern/panel/v1/nodes.proto\"\xdb\x02\n" +
 	"\fEgressParams\x12\x1c\n" +
 	"\tinterface\x18\x01 \x01(\tR\tinterface\x12\x17\n" +
 	"\abind_ip\x18\x02 \x01(\tR\x06bindIp\x12\x12\n" +
@@ -2534,7 +2545,9 @@ const file_postern_panel_v1_egress_proto_rawDesc = "" +
 	"\x16propagation_channel_id\x18\n" +
 	" \x01(\tR\x14propagationChannelId\x12\x1d\n" +
 	"\n" +
-	"sponsor_id\x18\v \x01(\tR\tsponsorId\"\xaf\x02\n" +
+	"sponsor_id\x18\v \x01(\tR\tsponsorId\x12\x1d\n" +
+	"\n" +
+	"user_agent\x18\f \x01(\tR\tuserAgent\"\xaf\x02\n" +
 	"\x06Egress\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +

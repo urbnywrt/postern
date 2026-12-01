@@ -65,7 +65,7 @@ function useRefreshAfterChange() {
 /** The parameters of an egress as a form sends them: every field, empty when the kind does not have it. */
 export type EgressParamsVars = Pick<
   EgressParams,
-  "interface" | "bindIp" | "addr" | "username" | "password" | "uri" | "url" | "select" | "country" | "propagationChannelId" | "sponsorId"
+  "interface" | "bindIp" | "addr" | "username" | "password" | "uri" | "url" | "select" | "country" | "propagationChannelId" | "sponsorId" | "userAgent"
 >;
 
 export interface CreateEgressVars {

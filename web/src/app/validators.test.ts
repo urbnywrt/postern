@@ -33,6 +33,7 @@ import {
   validateSshUser,
   validateStoredPassword,
   validateSubscriptionUrl,
+  validateUserAgent,
 } from "./validators";
 
 // These are the rules of the panel for what an admin types (internal/panel/nodes and
@@ -486,6 +487,18 @@ describe("a subscription", () => {
     expect(validateSelectName("n".repeat(129))).toBe("selectLong");
     expect(validateSelectName("я".repeat(65))).toBe("selectLong"); // 130 bytes
     expect(validationMessage(t, "selectLong")).toBe(t("validation.bytesLong", { max: 128 }));
+  });
+
+  it("takes a User-Agent of at most 256 bytes of printable ASCII, or none", () => {
+    expect(validateUserAgent("")).toBeNull();
+    expect(validateUserAgent(" v2rayA/2.2 ")).toBeNull();
+    expect(validateUserAgent(` ${"a".repeat(256)} `)).toBeNull();
+    expect(validateUserAgent("a".repeat(257))).toBe("userAgent");
+    expect(validateUserAgent("v2rayA\n2.2")).toBe("userAgent");
+    expect(validateUserAgent("v2rayA\t2.2")).toBe("userAgent");
+    expect(validateUserAgent("a\u007fb")).toBe("userAgent");
+    expect(validateUserAgent("клиент")).toBe("userAgent");
+    expect(validationMessage(t, "userAgent")).toBe(t("egress.form.userAgentInvalid"));
   });
 
   it("takes the Psiphon partner ids as 16 hex digits, both or neither", () => {
