@@ -187,3 +187,43 @@ func TestManagerWatchesAgainWhenThePolicyChanges(t *testing.T) {
 		t.Errorf("a poke without a change of the policy opened %d more Watches", len(got)-before)
 	}
 }
+
+// The state of a node holds a check chain only when it reports
+// egress-check-all: takeInfo asks for a new state when that comes or goes.
+func TestTakeInfoRestatesWhenTheCheckCapabilityChanges(t *testing.T) {
+	n := &store.Node{HostInfo: store.HostInfo{Capabilities: []string{"a"}}}
+	for _, tc := range []struct {
+		caps []string
+		want bool
+	}{
+		{[]string{"a", "egress-check-all"}, true},
+		{[]string{"a", "egress-check-all"}, false},
+		{[]string{"a", "egress-check-all", "zzz"}, false},
+		{[]string{"a"}, true},
+	} {
+		if _, restate := takeInfo(n, &nodev1.GetInfoResponse{Capabilities: tc.caps}); restate != tc.want {
+			t.Errorf("takeInfo of %q: restate %v, want %v", tc.caps, restate, tc.want)
+		}
+	}
+	// A change of the address of the panel still asks for one.
+	if _, restate := takeInfo(n, &nodev1.GetInfoResponse{Capabilities: []string{"a"}, PeerAddr: "198.51.100.30"}); !restate {
+		t.Error("takeInfo of another address of the panel: no restate")
+	}
+}
+
+func TestManagerRestatesANodeThatComesWithTheCheckCapability(t *testing.T) {
+	p := newTestPanel(t)
+	f := newFakeNode(t, nil)
+	n := p.addNode("edge-1", f)
+	p.modify(n.ID, func(n *store.Node) { n.HostInfo.Capabilities = []string{"faketls"} })
+	f.setInfo(&nodev1.GetInfoResponse{AgentVersion: "1.2.3", Arch: "amd64", Capabilities: []string{"faketls", "egress-check-all"}})
+	b := &fakeBuilder{}
+	m := p.newManager()
+	m.SetStateBuilder(b)
+	m.Start(context.Background())
+
+	waitFor(t, "the capability and a state with it", func() bool {
+		got := p.node(n.ID)
+		return slices.Contains(got.HostInfo.Capabilities, "egress-check-all") && got.DesiredGeneration == 1 && slices.Contains(b.generations(), 1)
+	})
+}

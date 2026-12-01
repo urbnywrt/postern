@@ -725,3 +725,187 @@ func TestEgressParamsAreSealedForTheirEgress(t *testing.T) {
 		t.Errorf("OpenEgressParams of none = %q, %v", got, err)
 	}
 }
+
+// The ids of the egresses of the check chain tests.
+const (
+	checkW   = "01K6Y0000000000000000000W0" // WARP, of every node
+	checkP   = "01K6Y0000000000000000000P0" // PSIPHON, of every node
+	checkP1  = "01K6Y0000000000000000000P1" // PSIPHON in a country
+	checkO   = "01K6Y0000000000000000000S0" // SOCKS5, of the node
+	checkX   = "01K6Y0000000000000000000S1" // SOCKS5, of another node
+	checkBad = "01K6Y0000000000000000000B0" // parameters sealed for another egress
+	checkC   = "01K6Y0000000000000000000C0" // the default chain of the node
+)
+
+// chainIDs returns the ids of the chains of a state, in its order.
+func chainIDs(st *nodev1.NodeState) []string {
+	var out []string
+	for _, c := range st.GetChains() {
+		out = append(out, c.GetId())
+	}
+	return out
+}
+
+// egressIDs returns the ids of the egresses of a state, in its order.
+func egressIDs(st *nodev1.NodeState) []string {
+	var out []string
+	for _, e := range st.GetEgresses() {
+		out = append(out, e.GetId())
+	}
+	return out
+}
+
+// chainOf returns the chain of a state with the id, nil when there is none.
+func chainOf(st *nodev1.NodeState, id string) *nodev1.EgressChain {
+	for _, c := range st.GetChains() {
+		if c.GetId() == id {
+			return c
+		}
+	}
+	return nil
+}
+
+// A node that does not report egress-check-all gets the state it gets today.
+func TestStateHasNoCheckChainWithoutTheCapability(t *testing.T) {
+	e := newEnv(t)
+	n := e.mustEgressNode("a", CapEgressXray, CapEgressWARP, CapEgressPsiphon, CapEgressPsiphonAny, CapEgressInterface)
+	e.addEgress(checkW, store.EgressKindWARP, "", `{}`, 0)
+	e.addEgress(checkP, store.EgressKindPsiphon, "", `{"country":"PL"}`, 0)
+	st, err := e.builder.Build(e.ctx, n.ID, 1)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if got := chainIDs(st); !slices.Equal(got, []string{ImplicitChainID}) {
+		t.Errorf("chains = %q, want [%s]", got, ImplicitChainID)
+	}
+	if got := egressIDs(st); !slices.Equal(got, []string{ImplicitEgressID}) {
+		t.Errorf("egresses = %q, want [%s]", got, ImplicitEgressID)
+	}
+}
+
+// A node that reports egress-check-all gets a check chain of every egress
+// that it can use, besides the chains that it uses.
+func TestStateChecksEveryEgressTheNodeCanUse(t *testing.T) {
+	e := newEnv(t)
+	other := e.addNode("other", "203.0.113.20")
+	n := e.mustEgressNode("a", CapEgressCheckAll, CapEgressWARP, CapEgressPsiphon, CapEgressPsiphonAny)
+	e.addEgress(checkW, store.EgressKindWARP, "", `{}`, 0)
+	e.addEgress(checkP, store.EgressKindPsiphon, "", `{"country":""}`, 0)
+	e.addEgress(checkO, store.EgressKindSOCKS5, n.ID, `{"addr":"198.51.100.9:1080"}`, 3)
+	e.addEgress(checkX, store.EgressKindSOCKS5, other.ID, `{"addr":"198.51.100.10:1080"}`, 0)
+	e.addChain(checkC, "", store.ChainCheck{}, checkW)
+	if _, err := e.db.ModifyNode(e.ctx, n.ID, func(n *store.Node) error { n.DefaultChainID = checkC; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	n = e.node(n.ID)
+	st, err := e.builder.Build(e.ctx, n.ID, 1)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	check := chainOf(st, CheckChainID)
+	if check == nil {
+		t.Fatalf("no chain %q in %q", CheckChainID, chainIDs(st))
+	}
+	want := slices.Sorted(slices.Values([]string{checkW, checkP, checkO}))
+	if !check.GetCheckOnly() || !slices.Equal(check.GetMemberEgressIds(), want) {
+		t.Errorf("check chain: check_only %v, members %q; want true, %q", check.GetCheckOnly(), check.GetMemberEgressIds(), want)
+	}
+	if c := chainOf(st, checkC); c == nil || c.GetCheckOnly() || !slices.Equal(c.GetMemberEgressIds(), []string{checkW}) {
+		t.Errorf("the default chain = %v, want [%s], not check_only", c, checkW)
+	}
+	ids := egressIDs(st)
+	for _, id := range want {
+		if k := len(slices.DeleteFunc(slices.Clone(ids), func(s string) bool { return s != id })); k != 1 {
+			t.Errorf("egress %s is %d times in %q, want once", id, k, ids)
+		}
+	}
+	for _, eg := range st.GetEgresses() {
+		if eg.GetId() == checkO && (eg.GetRefreshNonce() != 3 || eg.GetKind() != nodev1.EgressKind_EGRESS_KIND_SOCKS5 || !strings.Contains(eg.GetParamsJson(), "1080")) {
+			t.Errorf("egress %s = %v", checkO, eg)
+		}
+	}
+	if slices.Contains(ids, checkX) {
+		t.Errorf("the egress of another node is in the state: %q", ids)
+	}
+	for _, c := range st.GetChains() {
+		if slices.Contains(c.GetMemberEgressIds(), checkX) {
+			t.Errorf("chain %s has the egress of another node", c.GetId())
+		}
+	}
+	if err := checkCapabilities(n, nil, st); err != nil {
+		t.Errorf("checkCapabilities: %v", err)
+	}
+	if err := validateState(st); err != nil {
+		t.Errorf("validateState: %v", err)
+	}
+}
+
+// The check chain leaves out an egress that the node cannot run, and one whose
+// parameters cannot be opened, and the state is still made.
+func TestCheckChainLeavesOutWhatTheNodeCannotRun(t *testing.T) {
+	e := newEnv(t)
+	n := e.mustEgressNode("a", CapEgressCheckAll, CapEgressPsiphon)
+	e.addEgress(checkP, store.EgressKindPsiphon, "", `{"country":""}`, 0)
+	e.addEgress(checkP1, store.EgressKindPsiphon, "", `{"country":"PL"}`, 0)
+	e.addEgress(checkBad, store.EgressKindSOCKS5, "", `{"addr":"198.51.100.9:1080"}`, 0)
+	sealed, err := SealEgressParams(e.key, checkO, `{"addr":"198.51.100.9:1080"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(`UPDATE egresses SET params_enc = ? WHERE id = ?`, sealed, checkBad)
+	st, err := e.builder.Build(e.ctx, n.ID, 1)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	check := chainOf(st, CheckChainID)
+	if check == nil || !slices.Equal(check.GetMemberEgressIds(), []string{checkP1}) {
+		t.Errorf("check chain = %v, want members [%s]", check, checkP1)
+	}
+	if err := checkCapabilities(n, nil, st); err != nil {
+		t.Errorf("checkCapabilities: %v", err)
+	}
+}
+
+// Without egresses there is nothing to check: no check chain.
+func TestNoCheckChainWithoutEgresses(t *testing.T) {
+	e := newEnv(t)
+	n := e.mustEgressNode("a", CapEgressCheckAll)
+	st, err := e.builder.Build(e.ctx, n.ID, 1)
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if c := chainOf(st, CheckChainID); c != nil {
+		t.Errorf("a check chain without egresses: %v", c)
+	}
+}
+
+func TestCheckCoverage(t *testing.T) {
+	node := func(caps ...string) *store.Node {
+		return &store.Node{Name: "edge-1", HostInfo: store.HostInfo{Capabilities: caps}}
+	}
+	eg := func(kind string) *store.Egress { return &store.Egress{ID: checkW, Kind: kind} }
+	bad := errors.New("cannot be opened")
+	for _, tc := range []struct {
+		name   string
+		n      *store.Node
+		e      *store.Egress
+		params string
+		err    error
+		want   string
+	}{
+		{"a node without egress-check-all", node(CapEgressWARP), eg(store.EgressKindWARP), `{}`, nil, CoverageAgentTooOld},
+		{"a node without egress-check-all and an unopenable egress", node(), eg(store.EgressKindSOCKS5), "", bad, CoverageAgentTooOld},
+		{"unopenable parameters", node(CapEgressCheckAll), eg(store.EgressKindSOCKS5), "", bad, CoverageUnusable},
+		{"unopenable parameters of a kind that the node lacks", node(CapEgressCheckAll), eg(store.EgressKindWARP), "", bad, CoverageUnusable},
+		{"a kind that the node lacks", node(CapEgressCheckAll), eg(store.EgressKindWARP), `{}`, nil, CoverageUnsupported},
+		{"psiphon in any country without egress-psiphon-any", node(CapEgressCheckAll, CapEgressPsiphon), eg(store.EgressKindPsiphon), `{"country":""}`, nil, CoverageUnsupported},
+		{"an unknown kind", node(CapEgressCheckAll), eg("tor"), `{}`, nil, CoverageUnsupported},
+		{"a socks5 egress", node(CapEgressCheckAll), eg(store.EgressKindSOCKS5), `{"addr":"198.51.100.9:1080"}`, nil, CoverageChecked},
+		{"a warp egress on a node that has warp", node(CapEgressCheckAll, CapEgressWARP), eg(store.EgressKindWARP), `{}`, nil, CoverageChecked},
+		{"psiphon in a country", node(CapEgressCheckAll, CapEgressPsiphon), eg(store.EgressKindPsiphon), `{"country":"PL"}`, nil, CoverageChecked},
+	} {
+		if got := CheckCoverage(tc.n, tc.e, tc.params, tc.err); got != tc.want {
+			t.Errorf("%s: CheckCoverage = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

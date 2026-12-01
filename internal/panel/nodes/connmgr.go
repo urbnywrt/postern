@@ -941,10 +941,12 @@ func (r *runner) getInfo(ctx context.Context, client nodev1connect.NodeServiceCl
 func (r *runner) connected(ctx context.Context, info *nodev1.GetInfoResponse) (*store.Node, error) {
 	now := r.m.now()
 	var prev string
-	var panelMoved bool
+	var why string
 	n, err := r.m.db.ModifyNode(ctx, r.id, func(n *store.Node) error {
 		prev = n.Status
-		_, panelMoved = takeInfo(n, info)
+		before := *n
+		takeInfo(n, info)
+		why = restateWhy(&before, n)
 		n.AppliedGeneration = info.GetAppliedGeneration()
 		n.Status = store.NodeStatusOnline
 		n.LastSeenAt = &now
@@ -963,27 +965,28 @@ func (r *runner) connected(ctx context.Context, info *nodev1.GetInfoResponse) (*
 		r.log.Info("the node is online", "agent_version", n.AgentVersion, "arch", n.Arch)
 		r.event(ctx, "node.online", severityInfo, "the panel connected to the agent", nil)
 	}
-	if panelMoved {
-		if n, err = r.panelMoved(ctx, n); err != nil {
+	if why != "" {
+		if n, err = r.restate(ctx, n, why); err != nil {
 			return nil, err
 		}
 	}
 	return n, nil
 }
 
-// panelMoved raises the desired generation of the node after it saw the panel
-// come from another address: the addresses that it lets probe its proxies are
-// in its state (NodeSettings.probe_sources). n is the node as stored; it is
-// returned with the new generation.
-func (r *runner) panelMoved(ctx context.Context, n *store.Node) (*store.Node, error) {
+// restate raises the desired generation of the node after what it said about
+// itself changed what its state holds (restateWhy, which gives why): the
+// addresses that it lets probe its proxies (NodeSettings.probe_sources), or
+// its check chain. n is the node as stored; it is returned with the new
+// generation.
+func (r *runner) restate(ctx context.Context, n *store.Node, why string) (*store.Node, error) {
 	gen, err := r.m.db.NextNodeGeneration(ctx, r.id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil, errNodeGone
 	case err != nil:
-		return nil, fmt.Errorf("raise the generation after the address of the panel changed: %w", err)
+		return nil, fmt.Errorf("raise the generation after %s: %w", why, err)
 	}
-	r.log.Info("the node sees the panel come from another address; it gets a new state", "panel_addrs", n.PanelAddrs, "generation", gen)
+	r.log.Info(why+"; the node gets a new state", "panel_addrs", n.PanelAddrs, "generation", gen)
 	next := *n
 	next.DesiredGeneration = gen
 	return &next, nil
@@ -992,10 +995,11 @@ func (r *runner) panelMoved(ctx context.Context, n *store.Node) (*store.Node, er
 // storeInfo stores what the node said about itself in an answer of GetInfo
 // (see takeInfo). It writes only a change.
 func (r *runner) storeInfo(ctx context.Context, info *nodev1.GetInfoResponse) {
-	var panelMoved bool
+	var why string
 	n, err := r.m.db.ModifyNode(ctx, r.id, func(n *store.Node) error {
-		changed, moved := takeInfo(n, info)
-		panelMoved = moved
+		before := *n
+		changed, _ := takeInfo(n, info)
+		why = restateWhy(&before, n)
 		if !changed {
 			return errUnchanged
 		}
@@ -1004,9 +1008,9 @@ func (r *runner) storeInfo(ctx context.Context, info *nodev1.GetInfoResponse) {
 	if err != nil && !errors.Is(err, errUnchanged) && !errors.Is(err, store.ErrNotFound) && ctx.Err() == nil {
 		r.log.Error("could not store the info of the node", "err", err)
 	}
-	if err == nil && panelMoved {
-		if _, err := r.panelMoved(ctx, n); err != nil && !errors.Is(err, errNodeGone) && ctx.Err() == nil {
-			r.log.Error("could not give the node its new panel address", "err", err)
+	if err == nil && why != "" {
+		if _, err := r.restate(ctx, n, why); err != nil && !errors.Is(err, errNodeGone) && ctx.Err() == nil {
+			r.log.Error("could not give the node a new state", "why", why, "err", err)
 		}
 	}
 }
@@ -1423,9 +1427,9 @@ func clip(s string, n int) string {
 // its public addresses, its capabilities, the agent binaries it has installed
 // (and which of them have a kept signature), whether its agent is healthy, the
 // warnings of its build, and the address that it saw the panel come from
-// (panelAddrs). It reports whether that changed the record, and whether it
-// changed the addresses of the panel, which the state of the node holds.
-func takeInfo(n *store.Node, info *nodev1.GetInfoResponse) (changed, panelMoved bool) {
+// (panelAddrs). It reports whether that changed the record, and whether the
+// node needs a new state for it (restateWhy).
+func takeInfo(n *store.Node, info *nodev1.GetInfoResponse) (changed, restate bool) {
 	next := *n
 	next.AgentVersion = clip(info.GetAgentVersion(), maxInfoLen)
 	next.EdgeVersion = clip(info.GetEdgeVersion(), maxInfoLen)
@@ -1444,7 +1448,7 @@ func takeInfo(n *store.Node, info *nodev1.GetInfoResponse) (changed, panelMoved 
 	next.HostInfo.Healthy = info.GetHealthy()
 	next.HostInfo.Warnings = capabilities(info.GetWarnings())
 	next.PanelAddrs = panelAddrs(n.PanelAddrs, info.GetPeerAddr())
-	panelMoved = !slices.Equal(next.PanelAddrs, n.PanelAddrs)
+	panelMoved := !slices.Equal(next.PanelAddrs, n.PanelAddrs)
 	changed = panelMoved || next.AgentVersion != n.AgentVersion || next.EdgeVersion != n.EdgeVersion || next.Arch != n.Arch ||
 		next.HostInfo.OS != n.HostInfo.OS || !slices.Equal(next.HostInfo.Capabilities, n.HostInfo.Capabilities) ||
 		!slices.Equal(next.HostInfo.PortOwners, n.HostInfo.PortOwners) || !slices.Equal(next.PublicIPs, n.PublicIPs) ||
@@ -1453,8 +1457,32 @@ func takeInfo(n *store.Node, info *nodev1.GetInfoResponse) (changed, panelMoved 
 		next.HostInfo.Binaries.Current != n.HostInfo.Binaries.Current ||
 		next.HostInfo.Binaries.Previous != n.HostInfo.Binaries.Previous ||
 		next.HostInfo.Healthy != n.HostInfo.Healthy || !slices.Equal(next.HostInfo.Warnings, n.HostInfo.Warnings)
+	restate = restateWhy(n, &next) != ""
 	*n = next
-	return changed, panelMoved
+	return changed, restate
+}
+
+// capEgressCheckAll is the capability of a node that takes the check chain of
+// its egresses (proxies.CapEgressCheckAll; this package does not import that
+// one).
+const capEgressCheckAll = "egress-check-all"
+
+// restateWhy says why a node needs a new state after its record went from
+// before to after, "" when it does not: its state holds the addresses of the
+// panel (NodeSettings.probe_sources), and a check chain only while the node
+// reports egress-check-all.
+func restateWhy(before, after *store.Node) string {
+	if !slices.Equal(before.PanelAddrs, after.PanelAddrs) {
+		return "the node sees the panel come from another address"
+	}
+	had, has := slices.Contains(before.HostInfo.Capabilities, capEgressCheckAll), slices.Contains(after.HostInfo.Capabilities, capEgressCheckAll)
+	switch {
+	case has && !had:
+		return "the node now reports " + capEgressCheckAll
+	case had && !has:
+		return "the node no longer reports " + capEgressCheckAll
+	}
+	return ""
 }
 
 // panelAddrs returns the addresses that a node saw the panel come from: prev

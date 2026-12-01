@@ -26,6 +26,11 @@ const (
 	ImplicitChainID  = "default"
 )
 
+// CheckChainID is the chain, marked check_only, of every egress that a node
+// which reports CapEgressCheckAll can use: the node checks each of them, and
+// nothing goes out through it.
+const CheckChainID = "check"
+
 // defaultArch is the architecture of a node that has not said which it has.
 const defaultArch = "amd64"
 

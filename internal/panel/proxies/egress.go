@@ -213,7 +213,45 @@ func (nd *nodeData) addEgresses(st *nodev1.NodeState) error {
 			RefreshNonce: e.RefreshNonce,
 		})
 	}
+	nd.addCheckChain(st, members)
 	return nil
+}
+
+// addCheckChain adds to the state of a node that reports CapEgressCheckAll the
+// check chain (CheckChainID), marked check_only: every egress that the node
+// can use and that CheckCoverage finds checked, in the order of their ids,
+// with each egress that is not in the state yet (inState, the members of the
+// chains in use). An egress that cannot be in it is left out, not an error;
+// without members there is no chain.
+func (nd *nodeData) addCheckChain(st *nodev1.NodeState, inState map[string]bool) {
+	if !slices.Contains(nd.node.HostInfo.Capabilities, CapEgressCheckAll) {
+		return
+	}
+	var members []string
+	for _, id := range slices.Sorted(maps.Keys(nd.eg.egresses)) {
+		e := nd.eg.egresses[id]
+		if !usableBy(e.NodeID, nd.node.ID) {
+			continue
+		}
+		params, err := nd.eg.paramsOf(id)
+		if CheckCoverage(nd.node, e, params, err) != CoverageChecked {
+			continue
+		}
+		members = append(members, id)
+		if inState[id] {
+			continue
+		}
+		kind, _ := egressKind(e.Kind) // CheckCoverage has refused an unknown kind
+		st.Egresses = append(st.Egresses, &nodev1.Egress{
+			Id:           e.ID,
+			Kind:         kind,
+			ParamsJson:   params,
+			RefreshNonce: e.RefreshNonce,
+		})
+	}
+	if len(members) > 0 {
+		st.Chains = append(st.Chains, &nodev1.EgressChain{Id: CheckChainID, MemberEgressIds: members, CheckOnly: true})
+	}
 }
 
 // The capabilities that a node reports (GetInfoResponse.capabilities) for what
@@ -232,7 +270,66 @@ const (
 	CapDNSForwarder     = "dns-forwarder"
 	CapMERouting        = "me-routing"
 	CapEngineMtg        = "engine-mtg"
+	// CapEgressCheckAll is a node that takes a chain marked check_only: it is
+	// given the check chain (CheckChainID).
+	CapEgressCheckAll = "egress-check-all"
 )
+
+// What CheckCoverage says of an egress of a node.
+const (
+	CoverageChecked     = "checked"       // the node checks the egress
+	CoverageAgentTooOld = "agent_too_old" // the node lacks CapEgressCheckAll
+	CoverageUnsupported = "unsupported"   // the node lacks a capability the egress needs
+	CoverageUnusable    = "unusable"      // the egress's parameters cannot be opened
+)
+
+// CheckCoverage says whether node n checks egress e in its check chain.
+// The caller has made sure that n can use e. paramsErr is the error of
+// opening e's parameters.
+func CheckCoverage(n *store.Node, e *store.Egress, paramsJSON string, paramsErr error) string {
+	caps := n.HostInfo.Capabilities
+	if !slices.Contains(caps, CapEgressCheckAll) {
+		return CoverageAgentTooOld
+	}
+	if paramsErr != nil {
+		return CoverageUnusable
+	}
+	kind, err := egressKind(e.Kind)
+	if err != nil {
+		return CoverageUnsupported
+	}
+	for c := range egressFeatures(&nodev1.Egress{Id: e.ID, Kind: kind, ParamsJson: paramsJSON}) {
+		if !slices.Contains(caps, c) {
+			return CoverageUnsupported
+		}
+	}
+	return CoverageChecked
+}
+
+// egressFeatures returns what an egress asks of its node beyond the baseline,
+// as features has it.
+func egressFeatures(e *nodev1.Egress) map[string]string {
+	out := map[string]string{}
+	switch e.GetKind() {
+	case nodev1.EgressKind_EGRESS_KIND_XRAY_URI, nodev1.EgressKind_EGRESS_KIND_XRAY_SUBSCRIPTION:
+		out[CapEgressXray] = "Xray egresses"
+	case nodev1.EgressKind_EGRESS_KIND_WARP:
+		out[CapEgressWARP] = "WARP egresses"
+	case nodev1.EgressKind_EGRESS_KIND_PSIPHON:
+		out[CapEgressPsiphon] = "Psiphon egresses"
+		if p, err := state.ParsePsiphonParams(e.GetParamsJson()); err == nil && p.Country == "" {
+			out[CapEgressPsiphonAny] = "Psiphon egresses in any country"
+		}
+	case nodev1.EgressKind_EGRESS_KIND_DIRECT:
+		// A node of slice 1 refuses its whole state for a direct egress
+		// through an interface; one from an address, and the implicit
+		// direct egress, it takes.
+		if p, err := state.ParseDirectParams(e.GetParamsJson()); err == nil && p.Interface != "" {
+			out[CapEgressInterface] = "egresses through an interface of the node"
+		}
+	}
+	return out
+}
 
 // features returns what a state asks of its node beyond the baseline, as the
 // capability that it takes and what it is, in the words of a refusal. A nil
@@ -240,24 +337,7 @@ const (
 func features(st *nodev1.NodeState) map[string]string {
 	out := map[string]string{}
 	for _, e := range st.GetEgresses() {
-		switch e.GetKind() {
-		case nodev1.EgressKind_EGRESS_KIND_XRAY_URI, nodev1.EgressKind_EGRESS_KIND_XRAY_SUBSCRIPTION:
-			out[CapEgressXray] = "Xray egresses"
-		case nodev1.EgressKind_EGRESS_KIND_WARP:
-			out[CapEgressWARP] = "WARP egresses"
-		case nodev1.EgressKind_EGRESS_KIND_PSIPHON:
-			out[CapEgressPsiphon] = "Psiphon egresses"
-			if p, err := state.ParsePsiphonParams(e.GetParamsJson()); err == nil && p.Country == "" {
-				out[CapEgressPsiphonAny] = "Psiphon egresses in any country"
-			}
-		case nodev1.EgressKind_EGRESS_KIND_DIRECT:
-			// A node of slice 1 refuses its whole state for a direct egress
-			// through an interface; one from an address, and the implicit
-			// direct egress, it takes.
-			if p, err := state.ParseDirectParams(e.GetParamsJson()); err == nil && p.Interface != "" {
-				out[CapEgressInterface] = "egresses through an interface of the node"
-			}
-		}
+		maps.Copy(out, egressFeatures(e))
 	}
 	// "" is the default of the node, which an older node does not have and a
 	// newer one has as doh: it asks for nothing. doh is asked for.
