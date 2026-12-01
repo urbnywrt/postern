@@ -44,7 +44,7 @@
   - `refreshSubscription` treats a recorded User-Agent different from the effective one as due, like another nonce, and records it on success;
   - `fetch`/`get` take the User-Agent as a parameter;
   - the constant `fetchUserAgent` becomes `telegramUserAgent = "Mozilla/5.0"`, used by `meaddrs.go` and `gate.go`.
-- Modify: `internal/node/reconcile/meaddrs.go`, `internal/node/reconcile/gate.go` (pass or use `meUserAgent`).
+- Modify: `internal/node/reconcile/meaddrs.go`, `internal/node/reconcile/gate.go` (pass or use `telegramUserAgent`).
 - Modify: `internal/node/reconcile/egress.go:751` (copy `SubscriptionUserAgent` where the other subscription fields are copied).
 - Test: `internal/node/reconcile/subscriptions_test.go`.
 
