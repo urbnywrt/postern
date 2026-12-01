@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -23,9 +24,12 @@ const (
 	phaseFailed  = "failed"
 )
 
-// ProviderNodes says which providers a node runs (proxies.Service).
+// ProviderNodes says which providers a node runs (proxies.Service): all of
+// them, its check chain's included, and the egresses that carry traffic,
+// each with its provider.
 type ProviderNodes interface {
 	NodeProviders(ctx context.Context, nodeID string) ([]string, error)
+	NodeTrafficEgresses(ctx context.Context, nodeID string) (map[string]string, error)
 }
 
 // EgressReports are what nodes last reported of their egress instances
@@ -242,8 +246,10 @@ func (e *ProviderVersions) Apply(ctx context.Context, r *store.Rollout, s *store
 // failed the target, or failed, fails the step; every one serving the target
 // makes it done. Without a report of the provider (the reports are kept in
 // memory: a panel that restarted has none until the node reports again) the
-// step waits, unless the node no longer runs the provider at all. A node left
-// alone (foreign) is done at once.
+// step waits, unless the node no longer runs the provider in traffic. Only the
+// egresses that carry traffic count: an instance that only the check chain
+// takes neither fails nor holds the step, and a node that only checks the
+// provider is done. A node left alone (foreign) is done at once.
 func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store.RolloutStep) (bool, error) {
 	n, err := e.db.NodeByID(ctx, s.NodeID)
 	if err != nil {
@@ -258,10 +264,14 @@ func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store
 	} else if ok {
 		return false, fmt.Errorf("node %s refused its state: %s", n.Name, reason)
 	}
+	traffic, err := e.nodes.NodeTrafficEgresses(ctx, n.ID)
+	if err != nil {
+		return false, err
+	}
 	done := n.AppliedGeneration >= gen
 	reported := false
 	for _, rep := range e.egress.EgressReports(n.ID) {
-		if rep.Provider != r.Component {
+		if _, ok := traffic[rep.EgressID]; !ok || rep.Provider != r.Component {
 			continue
 		}
 		reported = true
@@ -277,11 +287,7 @@ func (e *ProviderVersions) Check(ctx context.Context, r *store.Rollout, s *store
 		}
 	}
 	if done && !reported {
-		runs, err := e.nodes.NodeProviders(ctx, n.ID)
-		if err != nil {
-			return false, err
-		}
-		done = !slices.Contains(runs, r.Component)
+		done = !slices.Contains(slices.Collect(maps.Values(traffic)), r.Component)
 	}
 	if done {
 		return true, nil

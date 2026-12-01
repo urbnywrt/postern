@@ -171,6 +171,7 @@ type fixture struct {
 	hooks       Hooks
 	checker     *fakeChecker
 	provs       map[string][]string // by node id: the providers it runs
+	checks      map[string][]string // by node id: the providers it runs only in its check chain
 	hookTimeout time.Duration
 	stop        func()
 	mu          sync.Mutex
@@ -194,7 +195,7 @@ func newFixture(t *testing.T, layout map[string][]string) *fixture {
 		writer: &fakeWriter{db: db}, catalog: &fakeCatalog{noPin: map[string]bool{}},
 		reports: &fakeReports{m: map[[2]string]proxies.ProxyReport{}, eg: map[string][]proxies.EgressReport{}},
 		checker: &fakeChecker{refuse: map[string]string{}}, provs: map[string][]string{},
-		nodes: map[string]*store.Node{}, proxies: map[string]*store.Proxy{},
+		checks: map[string][]string{}, nodes: map[string]*store.Node{}, proxies: map[string]*store.Proxy{},
 		behave: map[string]behaviour{}, rejected: map[string]uint64{},
 	}
 	if err := db.SetChannelVersion(ctx, store.EngineTelemt, store.ChannelStable, fromVersion); err != nil {
@@ -357,6 +358,13 @@ func (f *fixture) sync() {
 			}
 			egress = append(egress, rep)
 		}
+		for _, comp := range f.checks[n.ID] {
+			// An instance that only checks the provider, and fails: no
+			// server, say, in the country of the egress.
+			egress = append(egress, proxies.EgressReport{EgressID: "c-" + comp, Provider: comp, Phase: phaseFailed,
+				Reason: "no server in the country", FailedVersion: cmp.Or(cur.ProviderVersions[comp], chans[comp][store.ChannelStable]),
+				ReportGeneration: cur.DesiredGeneration})
+		}
 		f.reports.setEgress(n.ID, egress)
 	}
 }
@@ -385,11 +393,30 @@ func (c *fakeChecker) CheckEngineSwitch(_ context.Context, _ string, proxyIDs []
 	return nil
 }
 
-// NodeProviders is what the fixture says each node runs.
+// NodeProviders is what the fixture says each node runs, in traffic or only
+// in its check chain.
 func (f *fixture) NodeProviders(_ context.Context, nodeID string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.Clone(f.provs[nodeID]), nil
+	out := slices.Clone(f.provs[nodeID])
+	for _, c := range f.checks[nodeID] {
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+// NodeTrafficEgresses are the egresses e-<provider> of the providers that the
+// fixture says each node runs in traffic.
+func (f *fixture) NodeTrafficEgresses(_ context.Context, nodeID string) (map[string]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]string{}
+	for _, comp := range f.provs[nodeID] {
+		out["e-"+comp] = comp
+	}
+	return out, nil
 }
 
 // reject has a node refuse the state of a generation, as the node manager

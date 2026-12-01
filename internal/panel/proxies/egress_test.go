@@ -909,3 +909,25 @@ func TestCheckCoverage(t *testing.T) {
 		}
 	}
 }
+
+// The egresses that carry traffic are those of the chains in use: an egress
+// that only the check chain lists is not one, though the node runs its
+// provider (the scope of a provider rollout).
+func TestNodeTrafficEgressesLeaveOutTheCheckChain(t *testing.T) {
+	e := newEnv(t)
+	n := e.mustEgressNode("a", CapEgressCheckAll, CapEgressWARP, CapEgressPsiphon, CapEgressPsiphonAny)
+	e.addEgress(checkW, store.EgressKindWARP, "", `{}`, 0)
+	e.addEgress(checkP, store.EgressKindPsiphon, "", `{"country":"PL"}`, 0)
+	e.addChain(checkC, "", store.ChainCheck{}, checkW)
+	if _, err := e.db.ModifyNode(e.ctx, n.ID, func(n *store.Node) error { n.DefaultChainID = checkC; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.svc.NodeTrafficEgresses(e.ctx, n.ID)
+	if err != nil || len(got) != 1 || got[checkW] != EngineXray {
+		t.Errorf("NodeTrafficEgresses = %v, %v; want only %s on xray", got, err, checkW)
+	}
+	runs, err := e.svc.NodeProviders(e.ctx, n.ID)
+	if err != nil || !slices.Equal(runs, []string{EnginePsiphonCore, EngineXray}) {
+		t.Errorf("NodeProviders = %v, %v; want both", runs, err)
+	}
+}

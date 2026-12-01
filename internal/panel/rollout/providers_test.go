@@ -1,6 +1,7 @@
 package rollout
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/urbnywrt/postern/internal/panel/proxies"
@@ -68,5 +69,34 @@ func TestProviderLeavesAnAdminVersion(t *testing.T) {
 		if v := f.providerVersion(name); v != want {
 			t.Errorf("node %s at %q after the abort, want %q", name, v, want)
 		}
+	}
+}
+
+// An instance that only the check chain of a node takes carries no traffic:
+// its failure neither fails the step nor reverts the rollout. A node that only
+// checks the provider is in the rollout, and its step is done.
+func TestProviderIgnoresCheckOnlyInstances(t *testing.T) {
+	f := newFixture(t, map[string][]string{"A": nil, "B": nil})
+	req := f.providerRequest()
+	f.mu.Lock()
+	f.checks[f.nodes["A"].ID] = []string{proxies.EngineXray}
+	f.provs[f.nodes["B"].ID] = nil
+	f.checks[f.nodes["B"].ID] = []string{proxies.EngineXray}
+	f.mu.Unlock()
+	ro := f.startRollout(req)
+	if got := strings.Join(stepsOf(f, ro.ID), " "); got != "A: B:" {
+		t.Errorf("steps %s, want both nodes", got)
+	}
+	f.start()
+	f.waitStatus(ro.ID, store.RolloutPaused, 1)
+	if s := f.step(ro.ID, 0); s.Status != store.StepDone {
+		t.Fatalf("the canary %s %q", s.Status, s.Error)
+	}
+	if err := f.runner.Continue(f.ctx, ro.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.waitStatus(ro.ID, store.RolloutCompleted, -1)
+	if s := f.step(ro.ID, 1); s.Status != store.StepDone {
+		t.Errorf("the node that only checks xray: %s %q", s.Status, s.Error)
 	}
 }

@@ -55,7 +55,8 @@ func (s *Service) CheckEngineSwitch(ctx context.Context, nodeID string, proxyIDs
 }
 
 // NodeProviders returns the providers (xray, psiphon-core) that the state of a
-// node runs, sorted: those of the egresses that its proxies and chains use.
+// node runs, sorted: those of the egresses that its proxies and chains use,
+// its check chain included (the scope of a provider rollout).
 func (s *Service) NodeProviders(ctx context.Context, nodeID string) ([]string, error) {
 	nodeDataMu.RLock()
 	defer nodeDataMu.RUnlock()
@@ -74,5 +75,30 @@ func (s *Service) NodeProviders(ctx context.Context, nodeID string) ([]string, e
 		}
 	}
 	slices.Sort(out)
+	return out, nil
+}
+
+// NodeTrafficEgresses returns the egresses of the state of a node that carry
+// traffic (TrafficEgressIDs), by id, each with its provider (xray,
+// psiphon-core; "" for none). An egress that only the check chain lists is
+// not one of them.
+func (s *Service) NodeTrafficEgresses(ctx context.Context, nodeID string) (map[string]string, error) {
+	nodeDataMu.RLock()
+	defer nodeDataMu.RUnlock()
+	nd, err := loadNodeData(ctx, s.db, s.key, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	st, err := assemble(nd, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	traffic := TrafficEgressIDs(st)
+	out := map[string]string{}
+	for _, e := range st.GetEgresses() {
+		if traffic[e.GetId()] {
+			out[e.GetId()] = providerOf(e.GetKind())
+		}
+	}
 	return out, nil
 }

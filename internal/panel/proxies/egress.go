@@ -254,6 +254,35 @@ func (nd *nodeData) addCheckChain(st *nodev1.NodeState, inState map[string]bool)
 	}
 }
 
+// TrafficEgressIDs are the egresses, by id, that the chains of st that carry
+// traffic list: the node's default chain and the own and scope chains of its
+// enabled proxies (as the agent's usedChains takes them). The check chain is
+// not traffic: an egress that only it lists is not one of them.
+func TrafficEgressIDs(st *nodev1.NodeState) map[string]bool {
+	def := st.GetSettings().GetDefaultChainId()
+	used := map[string]bool{def: true}
+	for _, p := range st.GetProxies() {
+		if !p.GetEnabled() {
+			continue
+		}
+		used[cmp.Or(p.GetEgressChainId(), def)] = true
+		for _, c := range p.GetEgressScopeChains() {
+			used[c] = true
+		}
+	}
+	delete(used, "")
+	out := map[string]bool{}
+	for _, c := range st.GetChains() {
+		if !used[c.GetId()] || c.GetCheckOnly() {
+			continue
+		}
+		for _, id := range c.GetMemberEgressIds() {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // The capabilities that a node reports (GetInfoResponse.capabilities) for what
 // a desired state can ask of it beyond the baseline of slice 1, which a node
 // that reports none has: fake-TLS proxies on telemt, direct egresses (from an
