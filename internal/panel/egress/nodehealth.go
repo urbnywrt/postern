@@ -32,6 +32,9 @@ type chainInUse struct {
 	members     []string // egress ids, in order
 	nodeDefault bool
 	proxyNames  []string
+	// traffic: the chain carries traffic, as the node's default chain or a
+	// chain of an enabled proxy; that of paused proxies only does not.
+	traffic bool
 }
 
 // nodeHealth makes the health of a node by egress: one row per egress that
@@ -76,10 +79,12 @@ func nodeHealth(in nodeHealthInput) ([]*panelv1.NodeEgress, []*panelv1.NodeChain
 	rows := make([]*panelv1.NodeEgress, 0, len(order))
 	for _, id := range order {
 		row := &panelv1.NodeEgress{EgressId: id, Members: members[id]}
+		traffic := false // a chain that carries traffic lists the egress
 		for _, c := range used {
 			for i, m := range c.members {
 				if m == id {
 					row.Uses = append(row.Uses, &panelv1.EgressUse{ChainId: c.id, ChainName: c.name, Position: uint32(i + 1)})
+					traffic = traffic || c.traffic
 				}
 			}
 		}
@@ -87,7 +92,7 @@ func nodeHealth(in nodeHealthInput) ([]*panelv1.NodeEgress, []*panelv1.NodeChain
 		switch {
 		case e == nil: // the implicit direct egress
 			row.EgressKind, row.Coverage = store.EgressKindDirect, proxies.CoverageChecked
-		case len(row.Uses) > 0:
+		case traffic:
 			row.EgressName, row.EgressKind, row.Coverage = e.Name, e.Kind, proxies.CoverageChecked
 		default:
 			row.EgressName, row.EgressKind = e.Name, e.Kind
@@ -113,15 +118,16 @@ func nodeHealth(in nodeHealthInput) ([]*panelv1.NodeEgress, []*panelv1.NodeChain
 
 // chainsInUse returns the chains that a node uses: its default chain (or the
 // implicit one) first, then the others by name, with the proxies that use
-// each. A chain that the panel no longer has is left out.
+// each, paused ones included. A chain that the panel no longer has is left
+// out.
 func chainsInUse(in nodeHealthInput) []*chainInUse {
-	def := &chainInUse{id: proxies.ImplicitChainID, members: []string{proxies.ImplicitEgressID}, nodeDefault: true}
+	def := &chainInUse{id: proxies.ImplicitChainID, members: []string{proxies.ImplicitEgressID}, nodeDefault: true, traffic: true}
 	if c := in.chains[in.node.DefaultChainID]; c != nil {
-		def = &chainInUse{id: c.ID, name: c.Name, members: c.Members, nodeDefault: true}
+		def = &chainInUse{id: c.ID, name: c.Name, members: c.Members, nodeDefault: true, traffic: true}
 	}
 	byID := map[string]*chainInUse{def.id: def}
 	var others []*chainInUse
-	use := func(id, proxyName string) {
+	use := func(id, proxyName string, enabled bool) {
 		u := byID[id]
 		if u == nil {
 			c := in.chains[id]
@@ -133,15 +139,16 @@ func chainsInUse(in nodeHealthInput) []*chainInUse {
 			others = append(others, u)
 		}
 		u.proxyNames = append(u.proxyNames, proxyName)
+		u.traffic = u.traffic || enabled
 	}
 	for _, p := range in.proxies {
 		if p.EgressChainID == "" {
 			def.proxyNames = append(def.proxyNames, p.Name)
 		} else {
-			use(p.EgressChainID, p.Name)
+			use(p.EgressChainID, p.Name, p.Enabled)
 		}
 		for scope, id := range p.EgressScopeChains {
-			use(id, p.Name+" ("+scope+")")
+			use(id, p.Name+" ("+scope+")", p.Enabled)
 		}
 	}
 	slices.SortFunc(others, func(a, b *chainInUse) int {

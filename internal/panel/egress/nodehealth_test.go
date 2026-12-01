@@ -257,3 +257,24 @@ func TestNodeHealthNotReported(t *testing.T) {
 		t.Errorf("active of a chain not reported = %q", chains[0].GetActiveEgressId())
 	}
 }
+
+// The chain of a paused proxy carries no traffic: an egress that only it
+// lists is checked only by the check chain (CheckCoverage), though the row
+// still tells the use. That of an enabled proxy counts as in use.
+func TestNodeHealthPausedProxyIsNotInUse(t *testing.T) {
+	caps := slices.DeleteFunc(slices.Clone(allCaps), func(c string) bool { return c == proxies.CapEgressCheckAll })
+	f := newHealthFixture(caps...)
+	side := &store.EgressChain{ID: "01SIDE", Name: "Side", Members: []string{f.p.ID}}
+	f.in.chains[side.ID] = side
+	f.in.proxies = append(f.in.proxies, &store.Proxy{ID: "01PB", NodeID: f.in.node.ID, Name: "b", EgressChainID: side.ID})
+	rows, _ := nodeHealth(f.in)
+	p := row(t, rows, f.p.ID)
+	if p.GetCoverage() != proxies.CoverageAgentTooOld || len(p.GetUses()) != 1 {
+		t.Errorf("p in the chain of a paused proxy: coverage %q, uses %v; want agent_too_old, one use", p.GetCoverage(), p.GetUses())
+	}
+	f.in.proxies[1].Enabled = true
+	rows, _ = nodeHealth(f.in)
+	if c := row(t, rows, f.p.ID).GetCoverage(); c != proxies.CoverageChecked {
+		t.Errorf("p in the chain of an enabled proxy: coverage %q, want checked", c)
+	}
+}
