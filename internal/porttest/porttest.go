@@ -52,7 +52,7 @@ func FreeDual(t testing.TB) uint32 {
 func pick(t testing.TB, network, host string) uint32 {
 	t.Helper()
 	for range 1000 {
-		port := Lo + rand.IntN(Hi-Lo)
+		port := Lo + rand.IntN(Hi-Lo) //nolint:gosec // a port number for a test, not a secret
 		if _, taken := given.LoadOrStore(port, true); taken {
 			continue
 		}
