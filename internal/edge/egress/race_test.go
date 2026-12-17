@@ -7,10 +7,12 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -297,6 +299,8 @@ func TestRaceEarlyEndMovesOnAtOnce(t *testing.T) {
 	if got := b.peer(0).data(); got != "ping" {
 		t.Errorf("b received %q, want ping", got)
 	}
+	// The log is written after the win, which Read may see first.
+	waitFor(t, func() bool { return len(find(lb.records(t), "DEBUG", "egress: race won")) > 0 }, "the log of the win")
 	recs := find(lb.records(t), "DEBUG", "egress: race won")
 	if len(recs) != 1 || recs[0]["winner"] != "b" || recs[0]["first"] != "a" || recs[0]["chain"] != "c" || recs[0]["target"] != target {
 		t.Errorf("the log of the win: %v", recs)
@@ -405,6 +409,8 @@ func TestRaceKeepsFirstLiveAfter15s(t *testing.T) {
 	ds.get("c").fn = dialTo(c.addr)
 	clk := newFakeClock()
 	r := raceRouter(t, clk, ds, "a", "b", "c")
+	var lb logBuf
+	r.log = lb.logger()
 
 	conn, _ := dialRace(t, r)
 	write(t, conn, "x")
@@ -426,6 +432,10 @@ func TestRaceKeepsFirstLiveAfter15s(t *testing.T) {
 	waitFor(t, func() bool { return b.peer(0).isEnded() && c.peer(0).isEnded() }, "b and c to be closed")
 	if a.peer(0).isEnded() {
 		t.Fatal("a, the first in order, was closed")
+	}
+	waitFor(t, func() bool { return len(find(lb.records(t), "DEBUG", "egress: race committed without an answer")) > 0 }, "the log of the commit")
+	if recs := find(lb.records(t), "DEBUG", "egress: race committed without an answer"); len(recs) != 1 || recs[0]["kept"] != "a" || recs[0]["chain"] != "c" {
+		t.Errorf("the log of the commit: %v", recs)
 	}
 	if _, err := a.peer(0).c.Write([]byte("late")); err != nil {
 		t.Fatal(err)
@@ -895,5 +905,221 @@ func TestOrderedDialFallsBackInChainOrder(t *testing.T) {
 	}
 	if len(ds.get("c").calls()) != 0 {
 		t.Error("c was dialed")
+	}
+}
+
+// rfConn is a member's connection that notes the use of its ReadFrom.
+type rfConn struct {
+	net.Conn
+	calls atomic.Int32
+}
+
+func (c *rfConn) ReadFrom(r io.Reader) (int64, error) {
+	c.calls.Add(1)
+	return io.Copy(struct{ io.Writer }{c.Conn}, r)
+}
+
+// What the relay copies to the race goes through Write until the win, and
+// then to the winner's ReadFrom: every byte once, in order.
+func TestRaceReadFrom(t *testing.T) {
+	a := startMember(t, silentPeer)
+	b := startMember(t, answerAt(len("one-two-"), "ok"))
+	ds := newDialers("a", "b")
+	ds.get("a").fn = dialTo(a.addr)
+	var bConn *rfConn
+	var bMu sync.Mutex
+	ds.get("b").fn = func(ctx context.Context, _ string) (net.Conn, error) {
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "tcp", b.addr)
+		if err != nil {
+			return nil, err
+		}
+		bMu.Lock()
+		defer bMu.Unlock()
+		bConn = &rfConn{Conn: c}
+		return bConn, nil
+	}
+	clk := newFakeClock()
+	r := raceRouter(t, clk, ds, "a", "b")
+	conn, _ := dialRace(t, r)
+
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		_, err := conn.(io.ReaderFrom).ReadFrom(pr)
+		done <- err
+	}()
+	for _, s := range []string{"one-", "two-"} {
+		if _, err := pw.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, func() bool { return a.peer(0) != nil && a.peer(0).data() == "one-two-" }, "a to get the bytes")
+	advanceUntil(t, clk, 100*time.Millisecond, func() bool { return b.count() > 0 }, "b to be added")
+	if got := readN(t, conn, 2); got != "ok" {
+		t.Fatalf("answer %q", got)
+	}
+	// The loop may be waiting in a read of src when the win comes: the next
+	// chunk still goes through Write, and the rest to the winner's ReadFrom.
+	for _, s := range []string{"three-", "four"} {
+		if _, err := pw.Write([]byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(t, func() bool { return b.peer(0).data() == "one-two-three-four" }, "b to get everything (has %q)", b.peer(0).data())
+	_ = pw.Close()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("ReadFrom: %v", err)
+		}
+	case <-time.After(ioTimeout):
+		t.Fatal("ReadFrom did not return")
+	}
+	bMu.Lock()
+	defer bMu.Unlock()
+	if n := bConn.calls.Load(); n != 1 {
+		t.Errorf("the winner's ReadFrom was used %d times, want 1", n)
+	}
+	if got := a.peer(0).data(); got != "one-two-" {
+		t.Errorf("a got %q", got)
+	}
+}
+
+// The first bytes are kept as they came, not in the buffer of the read.
+func TestRaceKeepsOnlyTheFirstBytes(t *testing.T) {
+	a := startMember(t, echoPeer)
+	ds := newDialers("a", "b")
+	ds.get("a").fn = dialTo(a.addr)
+	r := raceRouter(t, newFakeClock(), ds, "a", "b")
+	conn, _ := dialRace(t, r)
+	if got := roundTrip(t, conn, "ping"); got != "ping" {
+		t.Fatalf("answer %q", got)
+	}
+	rc := conn.(*raceConn)
+	w := rc.won.Load()
+	if cap(w.first) > 64 {
+		t.Errorf("the first bytes keep a buffer of %d", cap(w.first))
+	}
+	rc.rmu.Lock()
+	defer rc.rmu.Unlock()
+	if rc.pending != nil {
+		t.Error("the drained first bytes are still held")
+	}
+}
+
+// blockedConn is a racer's connection whose write waits for the test and
+// then fails, and whose first bytes come when the test says.
+type blockedConn struct {
+	net.Conn
+	entered, writeGo, readGo chan struct{}
+}
+
+func (c *blockedConn) Write([]byte) (int, error) {
+	close(c.entered)
+	<-c.writeGo
+	return 0, syscall.ECONNRESET
+}
+func (c *blockedConn) Read(p []byte) (int, error) {
+	<-c.readGo
+	return copy(p, "hi"), nil
+}
+
+// A write from before the win that the winner missed is an error, not a
+// success.
+func TestRaceWriteThatTheWinnerMissedFails(t *testing.T) {
+	near, far := net.Pipe()
+	t.Cleanup(func() { _ = near.Close(); _ = far.Close() })
+	bc := &blockedConn{Conn: near, entered: make(chan struct{}), writeGo: make(chan struct{}), readGo: make(chan struct{})}
+	ds := newDialers("a", "b")
+	ds.get("a").fn = func(context.Context, string) (net.Conn, error) { return bc, nil }
+	ds.get("b").fn = hang
+	r := raceRouter(t, newFakeClock(), ds, "a", "b")
+	conn, _ := dialRace(t, r)
+
+	werr := make(chan error, 1)
+	go func() {
+		_, err := conn.Write([]byte("x"))
+		werr <- err
+	}()
+	<-bc.entered
+	close(bc.readGo)
+	if got := readN(t, conn, 2); got != "hi" {
+		t.Fatalf("read %q", got)
+	}
+	close(bc.writeGo)
+	select {
+	case err := <-werr:
+		if err == nil {
+			t.Error("the write that the winner missed succeeded")
+		}
+	case <-time.After(ioTimeout):
+		t.Fatal("the write did not return")
+	}
+}
+
+// A panic under the lock of the race ends the race: Dial or Read return an
+// error, Close returns, and no goroutine is left.
+func TestRacePanicUnderTheLockEndsTheRace(t *testing.T) {
+	for _, where := range []string{"run", "readFirst"} {
+		t.Run(where, func(t *testing.T) {
+			a := startMember(t, echoPeer)
+			before := settledGoroutines()
+			var fired atomic.Bool
+			h := func(w string) {
+				if w == where && fired.CompareAndSwap(false, true) {
+					panic("a bug under the lock")
+				}
+			}
+			raceHook.Store(&h)
+			t.Cleanup(func() { raceHook.Store(nil) })
+
+			ds := newDialers("a", "b")
+			ds.get("a").fn = dialTo(a.addr)
+			ds.get("b").fn = hang
+			r := raceRouter(t, newFakeClock(), ds, "a", "b")
+			// A race stuck on its lock would hang Dial: the test bounds it.
+			type result struct {
+				conn net.Conn
+				err  error
+			}
+			dialed := make(chan result, 1)
+			go func() {
+				conn, _, err := r.Dial(context.Background(), "c", target)
+				dialed <- result{conn, err}
+			}()
+			var conn net.Conn
+			var err error
+			select {
+			case res := <-dialed:
+				conn, err = res.conn, res.err
+			case <-time.After(ioTimeout):
+				t.Fatal("Dial did not return")
+			}
+			if where == "run" {
+				if err == nil {
+					_ = conn.Close()
+					t.Fatal("Dial succeeded")
+				}
+			} else {
+				if err != nil {
+					t.Fatal(err)
+				}
+				_ = conn.SetDeadline(time.Now().Add(ioTimeout))
+				_, _ = conn.Write([]byte("ping"))
+				if _, err := io.ReadFull(conn, make([]byte, 4)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+					t.Errorf("read: %v, want the end of the race", err)
+				}
+				closed := make(chan struct{})
+				go func() { _ = conn.Close(); close(closed) }()
+				select {
+				case <-closed:
+				case <-time.After(ioTimeout):
+					t.Fatal("Close did not return")
+				}
+			}
+			raceHook.Store(nil)
+			waitFor(t, func() bool { return runtime.NumGoroutine() <= before }, "the goroutines to return to %d (now %d)", before, runtime.NumGoroutine())
+		})
 	}
 }

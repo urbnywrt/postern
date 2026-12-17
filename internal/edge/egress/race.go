@@ -176,6 +176,23 @@ type raceConn struct {
 	rconn   net.Conn
 }
 
+// raceHook, when set (by a test), is called under mu at the named places.
+var raceHook atomic.Pointer[func(where string)]
+
+func (c *raceConn) hook(where string) {
+	if h := raceHook.Load(); h != nil {
+		(*h)(where)
+	}
+}
+
+// locked runs f under mu. Every section under mu goes through it, so that a
+// panic in one unwinds the lock and contain can still end the race.
+func (c *raceConn) locked(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	f()
+}
+
 // race dials addr through the candidates, and returns when the first connects.
 func (r *Router) race(ctx context.Context, cfg *config, chainID, addr string, cands []*member, skipped int) (net.Conn, string, error) {
 	timeout := cfg.check.timeout
@@ -193,9 +210,9 @@ func (r *Router) race(ctx context.Context, cfg *config, chainID, addr string, ca
 		_ = c.Close()
 		return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, ctx.Err())
 	}
-	c.mu.Lock()
-	err, first := c.dialErr, c.firstConn
-	c.mu.Unlock()
+	var err error
+	var first *racer
+	c.locked(func() { err, first = c.dialErr, c.firstConn })
 	if err != nil {
 		_ = c.Close()
 		if cerr := ctx.Err(); cerr != nil {
@@ -266,45 +283,55 @@ func (c *raceConn) run() {
 	defer c.contain()
 	clk := c.r.d.clock
 	for {
-		c.mu.Lock()
-		if c.closed || c.winner != nil || c.lost || c.dialErr != nil {
-			c.mu.Unlock()
+		var (
+			exit             bool
+			add              *racer
+			end              time.Time
+			staggerC, commit <-chan time.Time
+			timers           []timer
+		)
+		c.locked(func() {
+			c.hook("run")
+			if c.closed || c.winner != nil || c.lost || c.dialErr != nil {
+				exit = true
+				return
+			}
+			now := clk.Now()
+			canAdd, timeUp := c.canAddLocked()
+			live := c.liveLocked()
+			if live == 0 && !canAdd {
+				c.loseLocked(timeUp)
+				exit = true
+				return
+			}
+			due, staggered := c.staggerDueLocked()
+			if canAdd && (live == 0 || staggered && !now.Before(due)) {
+				add, end = c.addLocked(now)
+				return
+			}
+			if canAdd && staggered {
+				t := clk.NewTimer(due.Sub(now))
+				timers = append(timers, t)
+				staggerC = t.C()
+			}
+			if c.wrote && !c.noMore {
+				t := clk.NewTimer(c.firstWrite.Add(raceCommit).Sub(now))
+				timers = append(timers, t)
+				commit = t.C()
+			}
+		})
+		if exit {
 			return
 		}
-		now := clk.Now()
-		canAdd, timeUp := c.canAddLocked()
-		live := c.liveLocked()
-		if live == 0 && !canAdd {
-			c.loseLocked(timeUp)
-			c.mu.Unlock()
-			return
-		}
-		due, staggered := c.staggerDueLocked()
-		if canAdd && (live == 0 || staggered && !now.Before(due)) {
-			r, end := c.addLocked(now)
-			c.mu.Unlock()
-			go c.runRacer(r, end)
+		if add != nil {
+			go c.runRacer(add, end)
 			continue
 		}
-		var staggerC, commitC <-chan time.Time
-		var timers []timer
-		if canAdd && staggered {
-			t := clk.NewTimer(due.Sub(now))
-			timers = append(timers, t)
-			staggerC = t.C()
-		}
-		if c.wrote && !c.noMore {
-			t := clk.NewTimer(c.firstWrite.Add(raceCommit).Sub(now))
-			timers = append(timers, t)
-			commitC = t.C()
-		}
-		c.mu.Unlock()
-
 		select {
 		case <-c.kickCh:
 		case <-c.done:
 		case <-staggerC:
-		case <-commitC:
+		case <-commit:
 			c.commit()
 		}
 		for _, t := range timers {
@@ -336,13 +363,20 @@ func (c *raceConn) loseLocked(timeUp bool) {
 		if timeUp {
 			untried = len(c.cands) - c.next
 		}
-		c.dialErr = &DialError{ChainID: c.chainID, Attempts: attempts, Skipped: c.skip, Untried: untried}
-		c.returned = true
-		close(c.ready)
+		c.failDialLocked(&DialError{ChainID: c.chainID, Attempts: attempts, Skipped: c.skip, Untried: untried})
 		return
 	}
 	c.lost = true
 	c.settleLocked()
+}
+
+// failDialLocked makes err the result of a Dial that has not returned.
+func (c *raceConn) failDialLocked(err error) {
+	if !c.returned {
+		c.dialErr = err
+		c.returned = true
+		close(c.ready)
+	}
 }
 
 // settleLocked closes settled, once: the race is won or lost.
@@ -388,7 +422,8 @@ func (c *raceConn) runRacer(r *racer, end time.Time) {
 
 // contain keeps a panic in a goroutine of the race from taking the edge down:
 // it is logged with its stack, and it ends the race, and Dial with an error when
-// it has not returned yet.
+// it has not returned yet. mu is free: every section under it unlocks on the way
+// out (locked).
 func (c *raceConn) contain() {
 	p := recover()
 	if p == nil {
@@ -396,34 +431,24 @@ func (c *raceConn) contain() {
 	}
 	c.log.Error("egress: panic in a race", "chain", c.chainID, "target", c.addr,
 		"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
-	// A panic under mu leaves it locked: the race cannot be ended then, but the
-	// process lives.
-	if !c.mu.TryLock() {
-		return
-	}
-	if !c.returned {
-		c.dialErr = fmt.Errorf("egress: chain %q: panic in a race: %v", c.chainID, p)
-		c.returned = true
-		close(c.ready)
-	}
-	c.mu.Unlock()
+	c.locked(func() { c.failDialLocked(fmt.Errorf("egress: chain %q: panic in a race: %v", c.chainID, p)) })
 	_ = c.Close()
 }
 
 func (c *raceConn) dialFailed(r *racer, err error) {
-	c.mu.Lock()
-	r.dead = true
-	over := c.closed || c.winner != nil
-	if !over {
+	var over bool
+	c.locked(func() {
+		r.dead = true
+		over = c.closed || c.winner != nil
+		if over {
+			return
+		}
 		c.lastErr = err
 		c.attempts = append(c.attempts, &MemberError{Key: r.m.key, Kind: r.m.spec.kind, Err: err, Answered: answered(err)})
-		if !c.returned && errors.Is(err, ErrDestinationNotAllowed) {
-			c.dialErr = fmt.Errorf("egress: chain %q, member %s: %w", c.chainID, r.m.key, err)
-			c.returned = true
-			close(c.ready)
+		if errors.Is(err, ErrDestinationNotAllowed) {
+			c.failDialLocked(fmt.Errorf("egress: chain %q, member %s: %w", c.chainID, r.m.key, err))
 		}
-	}
-	c.mu.Unlock()
+	})
 	if !over {
 		c.log.Debug("egress: member dial failed", "chain", c.chainID, "member", r.m.key, "target", c.addr,
 			"answered", answered(err), "err", err)
@@ -437,30 +462,12 @@ func (c *raceConn) dialFailed(r *racer, err error) {
 func (c *raceConn) connected(r *racer, conn net.Conn) bool {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	c.dlmu.Lock()
-	c.mu.Lock()
-	if c.closed || c.winner != nil || c.over || c.dialErr != nil {
-		r.dead = true
-		if c.over && !c.closed && c.winner == nil {
-			c.lastErr = errReplayTooLarge
-		}
-		c.mu.Unlock()
-		c.dlmu.Unlock()
+	replay, cw, ok, err := c.admit(r, conn)
+	if !ok {
 		_ = conn.Close()
 		c.kick()
 		return false
 	}
-	r.conn, r.connectedAt = conn, c.r.d.clock.Now()
-	if c.firstConn == nil {
-		c.firstConn = r
-		c.returned = true
-		close(c.ready)
-	}
-	wdl, replay, cw := c.wdl, c.buf, c.closeWrite
-	c.mu.Unlock()
-	err := conn.SetWriteDeadline(wdl)
-	c.dlmu.Unlock()
-
 	// wmu keeps the buffer as it is while it is written.
 	if err == nil && len(replay) > 0 {
 		_, err = conn.Write(replay)
@@ -468,21 +475,50 @@ func (c *raceConn) connected(r *racer, conn net.Conn) bool {
 	if err == nil && cw {
 		err = closeWriteOf(conn)
 	}
-	c.mu.Lock()
-	if err != nil && !r.dead {
-		r.dead = true
-		if !c.closed && c.winner == nil {
-			c.lastErr = err
+	c.locked(func() {
+		if err != nil && !r.dead {
+			r.dead = true
+			if !c.closed && c.winner == nil {
+				c.lastErr = err
+			}
 		}
-	}
-	ok := !r.dead
-	r.ready = ok
-	c.mu.Unlock()
+		ok = !r.dead
+		r.ready = ok
+	})
 	if !ok {
 		_ = conn.Close()
 	}
 	c.kick()
 	return ok
+}
+
+// admit takes conn as the connection of r, unless r is out of the race, and
+// returns what to replay to it, and the error of its write deadline.
+func (c *raceConn) admit(r *racer, conn net.Conn) (replay []byte, cw, ok bool, err error) {
+	c.dlmu.Lock()
+	defer c.dlmu.Unlock()
+	var wdl time.Time
+	c.locked(func() {
+		if c.closed || c.winner != nil || c.over || c.dialErr != nil {
+			r.dead = true
+			if c.over && !c.closed && c.winner == nil {
+				c.lastErr = errReplayTooLarge
+			}
+			return
+		}
+		ok = true
+		r.conn, r.connectedAt = conn, c.r.d.clock.Now()
+		if c.firstConn == nil {
+			c.firstConn = r
+			c.returned = true
+			close(c.ready)
+		}
+		wdl, replay, cw = c.wdl, c.buf, c.closeWrite
+	})
+	if ok {
+		err = conn.SetWriteDeadline(wdl)
+	}
+	return replay, cw, ok, err
 }
 
 // readFirst waits for the first bytes of r, or its end.
@@ -493,32 +529,36 @@ func (c *raceConn) readFirst(r *racer) {
 	for n == 0 && err == nil {
 		n, err = r.conn.Read(buf)
 	}
-	r.first, r.firstErr = buf[:n], err
+	if n > 0 {
+		r.first = slices.Clone(buf[:n]) // not the whole buffer, for the life of the connection
+	}
+	r.firstErr = err
 	close(r.readDone)
 
-	c.mu.Lock()
 	var losers []net.Conn
 	won := false
-	// A racer that was dropped (a write to it failed) does not win: the stream
-	// through it misses bytes. Neither does any racer once the race is over.
-	open := c.winner == nil && !c.closed && !c.lost
-	switch {
-	case n > 0 && open && !r.dead:
-		losers = c.winLocked(r)
-		won = true
-	case c.winner != r:
-		r.dead = true
-		if n == 0 && open {
-			c.lastErr = err
+	c.locked(func() {
+		c.hook("readFirst")
+		// A racer that was dropped (a write to it failed) does not win: the stream
+		// through it misses bytes. Neither does any racer once the race is over.
+		open := c.winner == nil && !c.closed && !c.lost
+		switch {
+		case n > 0 && open && !r.dead:
+			losers = c.winLocked(r)
+			won = true
+		case c.winner != r:
+			r.dead = true
+			if n == 0 && open {
+				c.lastErr = err
+			}
+			losers = append(losers, r.conn)
 		}
-		losers = append(losers, r.conn)
-	}
-	c.mu.Unlock()
+	})
 	for _, l := range losers {
 		_ = l.Close()
 	}
-	if won {
-		c.logWin(r)
+	if won && r.idx != 0 {
+		c.log.Debug("egress: race won", "chain", c.chainID, "target", c.addr, "winner", r.m.key, "first", c.cands[0].key)
 	}
 	c.kick()
 }
@@ -544,38 +584,31 @@ func (c *raceConn) winLocked(r *racer) []net.Conn {
 	return losers
 }
 
-func (c *raceConn) logWin(r *racer) {
-	if r.idx != 0 {
-		c.log.Debug("egress: race won", "chain", c.chainID, "target", c.addr, "winner", r.m.key, "first", c.cands[0].key)
-	}
-}
-
 // commit settles a race that nobody answered for raceCommit: the first live
 // racer in order is kept, and no other is added.
 func (c *raceConn) commit() {
-	c.mu.Lock()
-	if c.winner != nil || c.closed || c.lost {
-		c.mu.Unlock()
-		return
-	}
-	c.noMore = true
 	var keep *racer
-	for _, r := range c.racers {
-		if !r.dead && r.ready {
-			keep = r
-			break
-		}
-	}
 	var losers []net.Conn
-	if keep != nil {
-		losers = c.winLocked(keep)
-	}
-	c.mu.Unlock()
+	c.locked(func() {
+		if c.winner != nil || c.closed || c.lost {
+			return
+		}
+		c.noMore = true
+		for _, r := range c.racers {
+			if !r.dead && r.ready {
+				keep = r
+				break
+			}
+		}
+		if keep != nil {
+			losers = c.winLocked(keep)
+		}
+	})
 	for _, l := range losers {
 		_ = l.Close()
 	}
 	if keep != nil {
-		c.logWin(keep)
+		c.log.Debug("egress: race committed without an answer", "chain", c.chainID, "target", c.addr, "kept", keep.m.key)
 	}
 }
 
@@ -596,6 +629,9 @@ func (c *raceConn) Read(p []byte) (int, error) {
 	if len(c.pending) > 0 {
 		n := copy(p, c.pending)
 		c.pending = c.pending[n:]
+		if len(c.pending) == 0 {
+			c.pending = nil
+		}
 		return n, nil
 	}
 	if c.rerr != nil {
@@ -608,10 +644,17 @@ func (c *raceConn) Read(p []byte) (int, error) {
 // makes Read go to the winner.
 func (c *raceConn) waitWinner() error {
 	for {
-		c.mu.Lock()
-		w, closed, lost, lastErr := c.winner, c.closed, c.lost, c.lastErr
-		dl, dlch, settled := c.rdl, c.dlch, c.settled
-		c.mu.Unlock()
+		var (
+			w             *racer
+			closed, lost  bool
+			lastErr       error
+			dl            time.Time
+			dlch, settled chan struct{}
+		)
+		c.locked(func() {
+			w, closed, lost, lastErr = c.winner, c.closed, c.lost, c.lastErr
+			dl, dlch, settled = c.rdl, c.dlch, c.settled
+		})
 		if closed {
 			return net.ErrClosed
 		}
@@ -662,10 +705,11 @@ func (c *raceConn) goDirect(w *racer) {
 	c.pending, c.rerr, c.rconn = w.first, w.firstErr, w.conn
 	c.dlmu.Lock()
 	defer c.dlmu.Unlock()
-	c.mu.Lock()
-	c.direct = w.conn
-	dl := c.rdl
-	c.mu.Unlock()
+	var dl time.Time
+	c.locked(func() {
+		c.direct = w.conn
+		dl = c.rdl
+	})
 	_ = w.conn.SetReadDeadline(dl)
 }
 
@@ -682,6 +726,7 @@ func (c *raceConn) WriteTo(w io.Writer) (int64, error) {
 		}
 		c.rmu.Unlock()
 		if conn != nil {
+			buf = nil
 			n, err := io.Copy(w, conn)
 			return total + n, err
 		}
@@ -705,6 +750,47 @@ func (c *raceConn) WriteTo(w io.Writer) (int64, error) {
 	}
 }
 
+// ReadFrom writes what src gives through Write until there is a winner, and then
+// hands src to the winner's connection: its ReadFrom, when it has one, keeps
+// the splice of a bare TCP connection towards the member.
+func (c *raceConn) ReadFrom(src io.Reader) (int64, error) {
+	var total int64
+	var buf []byte
+	for {
+		if w := c.won.Load(); w != nil {
+			// A Write from before the win may still be writing to the winner.
+			c.wmu.Lock()
+			c.wmu.Unlock() //nolint:staticcheck // waits for the write in flight
+			buf = nil
+			var n int64
+			var err error
+			if rf, ok := w.conn.(io.ReaderFrom); ok {
+				n, err = rf.ReadFrom(src)
+			} else {
+				n, err = io.Copy(w.conn, src)
+			}
+			return total + n, err
+		}
+		if buf == nil {
+			buf = make([]byte, 16<<10)
+		}
+		n, rerr := src.Read(buf)
+		if n > 0 {
+			wn, werr := c.Write(buf[:n])
+			total += int64(wn)
+			if werr != nil {
+				return total, werr
+			}
+		}
+		if rerr == io.EOF {
+			return total, nil
+		}
+		if rerr != nil {
+			return total, rerr
+		}
+	}
+}
+
 // Write writes to the winner. Before the win it writes to every racer that is
 // connected and keeps the bytes for the racers to come.
 func (c *raceConn) Write(p []byte) (int, error) {
@@ -713,31 +799,39 @@ func (c *raceConn) Write(p []byte) (int, error) {
 	}
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	c.mu.Lock()
-	if w := c.winner; w != nil {
-		c.mu.Unlock()
-		return w.conn.Write(p)
-	}
-	if c.closed {
-		c.mu.Unlock()
-		return 0, net.ErrClosed
-	}
-	if c.closeWrite {
-		c.mu.Unlock()
-		return 0, errWriteClosed
-	}
-	if !c.over {
-		if len(c.buf)+len(p) <= raceReplayMax {
-			c.buf = append(c.buf, p...)
-		} else {
-			c.over, c.buf = true, nil
+	var (
+		winner *racer
+		ready  []*racer
+		stop   error
+	)
+	c.locked(func() {
+		switch {
+		case c.winner != nil:
+			winner = c.winner
+		case c.closed:
+			stop = net.ErrClosed
+		case c.closeWrite:
+			stop = errWriteClosed
+		default:
+			if !c.over {
+				if len(c.buf)+len(p) <= raceReplayMax {
+					c.buf = append(c.buf, p...)
+				} else {
+					c.over, c.buf = true, nil
+				}
+			}
+			if !c.wrote {
+				c.wrote, c.firstWrite = true, c.r.d.clock.Now()
+			}
+			ready = c.readyLocked()
 		}
+	})
+	if winner != nil {
+		return winner.conn.Write(p)
 	}
-	if !c.wrote {
-		c.wrote, c.firstWrite = true, c.r.d.clock.Now()
+	if stop != nil {
+		return 0, stop
 	}
-	ready := c.readyLocked()
-	c.mu.Unlock()
 
 	var failed []*racer
 	var errs []error
@@ -746,21 +840,30 @@ func (c *raceConn) Write(p []byte) (int, error) {
 			failed, errs = append(failed, r), append(errs, err)
 		}
 	}
-	c.mu.Lock()
-	for i, r := range failed {
-		if !r.dead {
-			r.dead = true
-			if c.winner == nil && !c.closed {
-				c.lastErr = errs[i]
+	var ok bool
+	var err error
+	c.locked(func() {
+		for i, r := range failed {
+			if r == c.winner {
+				// The winner missed these bytes: the stream through it is broken.
+				err = errs[i]
+				return
+			}
+			if !r.dead {
+				r.dead = true
+				if c.winner == nil && !c.closed {
+					c.lastErr = errs[i]
+				}
 			}
 		}
-	}
-	canAdd, _ := c.canAddLocked()
-	ok := !c.closed && (c.winner != nil || c.liveLocked() > 0 || canAdd)
-	err := c.lastErr
-	c.mu.Unlock()
+		canAdd, _ := c.canAddLocked()
+		ok = !c.closed && (c.winner != nil || c.liveLocked() > 0 || canAdd)
+		err = c.lastErr
+	})
 	for _, r := range failed {
-		_ = r.conn.Close()
+		if r != c.won.Load() {
+			_ = r.conn.Close()
+		}
 	}
 	c.kick()
 	if ok {
@@ -791,18 +894,28 @@ func (c *raceConn) CloseWrite() error {
 	}
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
-	c.mu.Lock()
-	if w := c.winner; w != nil {
-		c.mu.Unlock()
-		return closeWriteOf(w.conn)
+	var (
+		winner *racer
+		ready  []*racer
+		closed bool
+	)
+	c.locked(func() {
+		switch {
+		case c.winner != nil:
+			winner = c.winner
+		case c.closed:
+			closed = true
+		default:
+			c.closeWrite = true
+			ready = c.readyLocked()
+		}
+	})
+	if winner != nil {
+		return closeWriteOf(winner.conn)
 	}
-	if c.closed {
-		c.mu.Unlock()
+	if closed {
 		return net.ErrClosed
 	}
-	c.closeWrite = true
-	ready := c.readyLocked()
-	c.mu.Unlock()
 	for _, r := range ready {
 		_ = closeWriteOf(r.conn)
 	}
@@ -819,22 +932,21 @@ func closeWriteOf(conn net.Conn) error {
 
 // Close closes every racer and cancels the dials under way.
 func (c *raceConn) Close() error {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return nil
-	}
-	c.closed = true
-	close(c.done)
-	c.cancel()
 	var conns []net.Conn
-	for _, r := range c.racers {
-		if r.conn != nil {
-			conns = append(conns, r.conn)
+	c.locked(func() {
+		if c.closed {
+			return
 		}
-		r.dead = true
-	}
-	c.mu.Unlock()
+		c.closed = true
+		close(c.done)
+		c.cancel()
+		for _, r := range c.racers {
+			if r.conn != nil {
+				conns = append(conns, r.conn)
+			}
+			r.dead = true
+		}
+	})
 	for _, conn := range conns {
 		_ = conn.Close()
 	}
@@ -842,12 +954,15 @@ func (c *raceConn) Close() error {
 }
 
 func (c *raceConn) shown() net.Conn {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.winner != nil {
-		return c.winner.conn
-	}
-	return c.firstConn.conn
+	var conn net.Conn
+	c.locked(func() {
+		if c.winner != nil {
+			conn = c.winner.conn
+		} else {
+			conn = c.firstConn.conn
+		}
+	})
+	return conn
 }
 
 func (c *raceConn) LocalAddr() net.Addr  { return c.shown().LocalAddr() }
@@ -868,24 +983,24 @@ func (c *raceConn) SetWriteDeadline(t time.Time) error {
 func (c *raceConn) setDeadlines(rd, wd time.Time, setR, setW bool) error {
 	c.dlmu.Lock()
 	defer c.dlmu.Unlock()
-	c.mu.Lock()
 	var rconn net.Conn
 	var wconns []net.Conn
-	if setR {
-		c.rdl = rd
-		close(c.dlch)
-		c.dlch = make(chan struct{})
-		rconn = c.direct
-	}
-	if setW {
-		c.wdl = wd
-		for _, r := range c.racers {
-			if r.conn != nil && !r.dead {
-				wconns = append(wconns, r.conn)
+	c.locked(func() {
+		if setR {
+			c.rdl = rd
+			close(c.dlch)
+			c.dlch = make(chan struct{})
+			rconn = c.direct
+		}
+		if setW {
+			c.wdl = wd
+			for _, r := range c.racers {
+				if r.conn != nil && !r.dead {
+					wconns = append(wconns, r.conn)
+				}
 			}
 		}
-	}
-	c.mu.Unlock()
+	})
 	var err error
 	if rconn != nil {
 		err = rconn.SetReadDeadline(rd)
