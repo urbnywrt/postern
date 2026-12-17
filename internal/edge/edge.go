@@ -186,8 +186,8 @@ type Edge struct {
 	// dropDelay returns the wait of the drop action; a field so that tests can
 	// set it. It is randomDropDelay otherwise.
 	dropDelay func() time.Duration
-	// afterFunc starts the timer that closes an exempt connection of the
-	// panel's probes, and returns the function that stops it; a field so
+	// afterFunc starts the timer that ends the exemption of a connection of
+	// the panel's probes, and returns the function that stops it; a field so
 	// that tests can run the timer on a clock of their own. It is
 	// time.AfterFunc otherwise.
 	afterFunc func(d time.Duration, f func()) (stop func() bool)

@@ -2,6 +2,7 @@ package edge
 
 import (
 	"net/netip"
+	"sync/atomic"
 	"time"
 )
 
@@ -30,9 +31,12 @@ const (
 	// sources that a proxy holds exempt from its limits at a time; one more
 	// is an ordinary client.
 	maxExemptPerProxy = 4
-	// exemptLifetime is how long an exempt connection lasts from its accept:
-	// a probe takes a few seconds, and an address of the panel that someone
-	// else shares (a NAT) gets no lasting unlimited session out of it.
+	// exemptLifetime is how long a connection is exempt from its accept: a
+	// probe takes a few seconds. One that lasts longer is not a probe: it
+	// becomes an ordinary connection of its address, under the limits of its
+	// proxy, or is closed when they leave it no room (see promote). So the
+	// devices behind the panel's address (a home NAT) are served as clients,
+	// and whoever shares that address gets no lasting unlimited session.
 	exemptLifetime = 30 * time.Second
 )
 
@@ -40,9 +44,12 @@ const (
 // connection in the limits until release, and is where the bytes of the
 // connection are counted.
 type lease struct {
-	p       *proxyStats
-	ip      *ipStats // nil for an exempt connection: it has no IP state
-	backend string   // "" for a web connection: see busy
+	p *proxyStats
+	// ip is the state of the connection's IP: nil while the connection is
+	// exempt, set once by promote. The counting of bytes reads it without p.mu.
+	ip       atomic.Pointer[ipStats]
+	backend  string // "" for a web connection: see busy
+	released bool   // under p.mu: release has given the place back
 }
 
 // admitExempt lets in a connection from one of the panel's probe sources,
@@ -66,6 +73,27 @@ func (p *proxyStats) admitExempt(backend string) *lease {
 	return &lease{p: p, backend: backend}
 }
 
+// promote makes the exempt connection of l, from ip, an ordinary connection of
+// ip, as admit would let it in under lim at now; or tells which limit it would
+// be over, and leaves it as it is. It counts nothing new in conns_total, nor in
+// backend_active: the connection was counted at its accept. A lease that is
+// not exempt, or released already, is left as it is.
+func (l *lease) promote(ip netip.Addr, lim limits, now time.Time, window time.Duration) (over string) {
+	p := l.p
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if l.released || l.ip.Load() != nil {
+		return ""
+	}
+	st, over := p.takeLocked(ip, lim, now, window)
+	if st == nil {
+		return over
+	}
+	p.exempt--
+	l.ip.Store(st)
+	return ""
+}
+
 // admit lets a connection from ip, relayed to backend, in under lim, or tells
 // which limit it is over. now is the time of the edge's clock; window is the
 // device idle window of the configuration in effect. The connection counts in
@@ -78,6 +106,22 @@ func (p *proxyStats) admitExempt(backend string) *lease {
 func (p *proxyStats) admit(ip netip.Addr, backend string, lim limits, now time.Time, window time.Duration) (*lease, string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	st, over := p.takeLocked(ip, lim, now, window)
+	if st == nil {
+		return nil, over
+	}
+	if backend != "" {
+		p.backends[backend]++
+	}
+	p.connsTotal.Add(1)
+	l := &lease{p: p, backend: backend}
+	l.ip.Store(st)
+	return l, ""
+}
+
+// takeLocked takes the place of a connection of ip under lim at now, and
+// returns the state of ip; or nil and the limit it is over. p.mu must be held.
+func (p *proxyStats) takeLocked(ip netip.Addr, lim limits, now time.Time, window time.Duration) (*ipStats, string) {
 	if !now.Before(p.nextPrune) {
 		p.pruneLocked(now, window)
 		p.nextPrune = now.Add(pruneInterval)
@@ -99,11 +143,7 @@ func (p *proxyStats) admit(ip netip.Addr, backend string, lim limits, now time.T
 	st.active++
 	st.lastSeen = now
 	p.active++
-	if backend != "" {
-		p.backends[backend]++
-	}
-	p.connsTotal.Add(1)
-	return &lease{p: p, ip: st, backend: backend}, ""
+	return st, ""
 }
 
 // release gives the place of the connection back. now is the time it ended:
@@ -112,11 +152,12 @@ func (l *lease) release(now time.Time) {
 	p := l.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if l.ip == nil {
+	l.released = true
+	if st := l.ip.Load(); st == nil {
 		p.exempt--
 	} else {
-		l.ip.active--
-		l.ip.lastSeen = now
+		st.active--
+		st.lastSeen = now
 		p.evictable = true // the IP may be one that can go now
 		p.active--
 	}
@@ -152,16 +193,16 @@ func (p *proxyStats) leaveLocked(backend string) {
 // addUp counts n bytes from the client to the backend.
 func (l *lease) addUp(n int) {
 	l.p.bytesUp.Add(uint64(n))
-	if l.ip != nil {
-		l.ip.bytes.Add(uint64(n))
+	if st := l.ip.Load(); st != nil {
+		st.bytes.Add(uint64(n))
 	}
 }
 
 // addDown counts n bytes from the backend to the client.
 func (l *lease) addDown(n int) {
 	l.p.bytesDown.Add(uint64(n))
-	if l.ip != nil {
-		l.ip.bytes.Add(uint64(n))
+	if st := l.ip.Load(); st != nil {
+		st.bytes.Add(uint64(n))
 	}
 }
 

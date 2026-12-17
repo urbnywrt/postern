@@ -194,8 +194,10 @@ func readHello(c io.Reader, maxBytes int) (hello *tlsx.ClientHello, replay []byt
 // interface) takes the probe route of its name when there is one, and is held
 // to no limit and not counted. A probe of the panel (a connection of a public
 // listener from one of the probe sources of the table) is held to no limit of
-// its proxy while the proxy has fewer than maxExemptPerProxy of them, and is
-// closed exemptLifetime after at, its accept (see admitExempt). addr is the
+// its proxy while the proxy has fewer than maxExemptPerProxy of them, until
+// exemptLifetime after at, its accept (see admitExempt); then it becomes an
+// ordinary client of its address, or is closed when the limits of its proxy
+// leave it no room (see promote). addr is the
 // address of the listener that accepted the connection. The caller releases
 // the ticket once handle returns.
 func (e *Edge) handle(t *table, addr netip.AddrPort, l *listenerEntry, f *flow, client, local netip.AddrPort, tk *ticket, at time.Time) {
@@ -259,7 +261,16 @@ func (e *Edge) handle(t *table, addr netip.AddrPort, l *listenerEntry, f *flow, 
 			ls = r.stats.admitExempt(backend)
 		}
 		if ls != nil {
-			stop := e.afterFunc(exemptLifetime-time.Since(at), f.close)
+			ip, lim, window := client.Addr(), r.limits, t.deviceIdle
+			stop := e.afterFunc(exemptLifetime-time.Since(at), func() {
+				if over := ls.promote(ip, lim, e.now(), window); over != "" {
+					e.log.Debug("edge: a connection from a probe source outlived a probe, over the "+over+" limit: closed",
+						"listener", l.id, "proxy", r.proxyID)
+					f.close()
+					return
+				}
+				e.log.Debug("edge: a connection from a probe source outlived a probe: a client now", "listener", l.id, "proxy", r.proxyID)
+			})
 			defer stop()
 			e.log.Debug("edge: a probe of the panel", "listener", l.id, "proxy", r.proxyID)
 		} else {
