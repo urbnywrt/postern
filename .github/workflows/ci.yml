@@ -35,6 +35,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.x
+          check-latest: true
       - name: Vet
         run: go vet ./...
       - name: Vet the end-to-end and integration tests
@@ -129,6 +130,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.x
+          check-latest: true
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -208,6 +210,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.x
+          check-latest: true
       - name: End-to-end test
         # The panel, a node agent in Docker, the edge and telemt (downloaded from
         # GitHub by the panel), and a fake-TLS client through the edge; and the
@@ -226,6 +229,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.x
+          check-latest: true
       - name: Lint
         run: go tool buf lint
       - name: Breaking changes

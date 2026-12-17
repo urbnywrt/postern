@@ -63,6 +63,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.x
+          check-latest: true
       - name: Candidates
         id: candidates
         env:
@@ -92,6 +93,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version: 1.27.x
+          check-latest: true
       - name: End-to-end tests on the candidate
         env:
           COMPONENT: ${{ matrix.candidate.component }}
@@ -124,6 +126,7 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version: 1.27.x
+          check-latest: true
           # No cache: one saved by a job that ran npm could hold a trojaned
           # package that the build of the signing tool would link (S5-12).
           cache: false
