@@ -357,7 +357,12 @@ func (s *SocksPorts) dial(ctx context.Context, cfg *portConfig, req socks5.Reque
 	}
 	scope := s.router.ScopeOf(req.Username, req.Host, req.Port)
 	chainID := cfg.chainFor(scope)
-	conn, key, err := s.router.Dial(withDestinationPolicy(ctx, s.allow), chainID, target)
+	dctx := withDestinationPolicy(ctx, s.allow)
+	if scope == ScopeME {
+		dctx = withOrderedDial(dctx)
+	}
+	// key is the member whose dial succeeded first; in a race another may win.
+	conn, key, err := s.router.Dial(dctx, chainID, target)
 	if err != nil {
 		if errors.Is(err, ErrDestinationNotAllowed) {
 			return nil, s.refused(log, req, target, err)

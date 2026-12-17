@@ -814,3 +814,86 @@ func TestRaceStress(t *testing.T) {
 	}
 	waitFor(t, func() bool { return runtime.NumGoroutine() <= before }, "the goroutines to return to %d (now %d)", before, runtime.NumGoroutine())
 }
+
+// ---------------------------------------------------------------------------
+// Middle-proxy connections: no race
+// ---------------------------------------------------------------------------
+
+// meThroughPort returns a SOCKS port over a chain [a, b] on the real clock,
+// and the servers of the members.
+func meThroughPort(t *testing.T) (r *Router, p uint32, a, b *memberSrv, ds *dialers) {
+	t.Helper()
+	a = startMember(t, silentPeer)
+	b = startMember(t, echoPeer)
+	ds = newDialers("a", "b")
+	ds.get("a").fn = dialTo(a.addr)
+	ds.get("b").fn = dialTo(b.addr)
+	r = raceRouter(t, realClock{}, ds, "a", "b")
+	p = freePort(t)
+	s := newPorts(t, r, socksOptions{allow: allowAll})
+	if err := s.Apply([]*edgev1.SocksPort{sockPort(p, "x", "c", nil)}); err != nil {
+		t.Fatal(err)
+	}
+	return r, p, a, b, ds
+}
+
+// The NAT address of telemt is the exit address of the first member of the
+// chain that is up, so a connection to a middle proxy stays on it.
+func TestMiddleProxyConnectionsDoNotRace(t *testing.T) {
+	_, p, a, b, ds := meThroughPort(t)
+	c, err := engineDial(p, "me", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	write(t, c, "ping")
+	waitFor(t, func() bool { return a.peer(0) != nil && a.peer(0).data() == "ping" }, "a to get the request")
+	time.Sleep(2500 * time.Millisecond) // past any stagger
+	if n := len(ds.get("b").calls()); n != 0 || b.count() != 0 {
+		t.Errorf("b was dialed %d times for a middle-proxy connection", n)
+	}
+	if a.peer(0).isEnded() {
+		t.Error("a's connection was closed")
+	}
+}
+
+func TestMiddleProxyConnectionsKeepTheChainOrder(t *testing.T) {
+	r, p, a, b, _ := meThroughPort(t)
+	A := r.cur.Load().byID["c"].members[0]
+	const tg = "149.154.167.51:443"
+	failDC(A, tg)
+	A.mu.Lock()
+	A.downAt = time.Now().Add(-time.Minute)
+	A.mu.Unlock()
+	if got := keysOf(r.candidates(r.cur.Load().byID["c"], tg)); got != "b,a" {
+		t.Fatalf("the race would order %s", got)
+	}
+	c, err := engineDial(p, "me", tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	write(t, c, "ping")
+	waitFor(t, func() bool { return a.peer(0) != nil && a.peer(0).data() == "ping" }, "a to get the request")
+	if b.count() != 0 {
+		t.Error("b was dialed for a middle-proxy connection")
+	}
+}
+
+// Ordered, a member that fails is followed by the next, in chain order.
+func TestOrderedDialFallsBackInChainOrder(t *testing.T) {
+	ds := newDialers("a", "b", "c")
+	ds.get("a").fn = failing(opErr(syscall.ECONNREFUSED))
+	r := raceRouter(t, newFakeClock(), ds, "a", "b", "c")
+	conn, key, err := r.Dial(withOrderedDial(context.Background()), "c", target)
+	if err != nil || key != "b" {
+		t.Fatalf("key %q, error %v", key, err)
+	}
+	defer func() { _ = conn.Close() }()
+	if _, ok := conn.(*raceConn); ok {
+		t.Error("an ordered dial raced")
+	}
+	if len(ds.get("c").calls()) != 0 {
+		t.Error("c was dialed")
+	}
+}

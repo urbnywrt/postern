@@ -143,6 +143,22 @@ func withDestinationPolicy(ctx context.Context, allow func(netip.Addr) bool) con
 	return context.WithValue(ctx, policyKey{}, allow)
 }
 
+type orderedKey struct{}
+
+// withOrderedDial returns a context that makes Router.Dial try the members the
+// old way: those that are not down, in the order of the chain, one after
+// another, without a race. A connection to a middle proxy needs it: the NAT
+// address of telemt is the exit address of the first member that is up, and
+// the handshake of a middle proxy fails from any other.
+func withOrderedDial(ctx context.Context) context.Context {
+	return context.WithValue(ctx, orderedKey{}, true)
+}
+
+func orderedDial(ctx context.Context) bool {
+	v, _ := ctx.Value(orderedKey{}).(bool)
+	return v
+}
+
 // policyOf returns the policy that ctx carries, nil when it has none.
 func policyOf(ctx context.Context) func(netip.Addr) bool {
 	allow, _ := ctx.Value(policyKey{}).(func(netip.Addr) bool)

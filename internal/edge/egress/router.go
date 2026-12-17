@@ -735,6 +735,11 @@ func (r *Router) Apply(chains []*edgev1.Chain, hc *edgev1.HealthCheck) error {
 // matters: the race goes on until the connection is closed, and its values (the
 // destination policy) go to the racers added later.
 //
+// A ctx of withOrderedDial (the connections to the middle proxies) has no race
+// and no reordering: the members that are not down are tried in the order of the
+// chain, one after another, within twice the timeout of a member in all, and the
+// connection is that of the first that connects (dialOrdered).
+//
 // If every member is down the error is ErrNoUsableMember, and if the members that
 // were tried all failed it is a *DialError. A chain that is not known is
 // ErrUnknownChain, and one without members ErrNoMembers.
@@ -746,6 +751,9 @@ func (r *Router) Dial(ctx context.Context, chainID, addr string) (net.Conn, stri
 	}
 	if len(ch.members) == 0 {
 		return nil, "", fmt.Errorf("%w: %q", ErrNoMembers, chainID)
+	}
+	if orderedDial(ctx) {
+		return r.dialOrdered(ctx, cfg, ch, addr)
 	}
 	cands := r.candidates(ch, addr)
 	skipped := len(ch.members) - len(cands)
@@ -772,6 +780,51 @@ func (r *Router) Dial(ctx context.Context, chainID, addr string) (net.Conn, stri
 	r.log.Debug("egress: member dial failed", "chain", chainID, "member", m.key, "target", addr,
 		"answered", answered(err), "err", err)
 	return nil, "", &DialError{ChainID: chainID, Attempts: []*MemberError{{Key: m.key, Kind: m.spec.kind, Err: err, Answered: answered(err)}}, Skipped: skipped}
+}
+
+// dialOrdered tries the members of ch that are not down in the order of the
+// chain, until one connects.
+func (r *Router) dialOrdered(ctx context.Context, cfg *config, ch *chain, addr string) (net.Conn, string, error) {
+	chainID := ch.id
+	timeout := cfg.check.timeout
+	budget, cancel := context.WithTimeout(ctx, 2*timeout)
+	defer cancel()
+	// The time is up at the deadline itself, also when the timer of budget has
+	// not yet done its work: a member whose own timeout ends with it returns at
+	// that very moment, and the next one must not be dialed with no time left.
+	end, _ := budget.Deadline()
+	var attempts []*MemberError
+	skipped, untried := 0, 0
+	for _, m := range ch.members {
+		if m.isDown() {
+			skipped++
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, err)
+		}
+		if !time.Now().Before(end) {
+			untried++
+			continue
+		}
+		conn, err := dialMember(budget, timeout, m, addr)
+		if err == nil {
+			return r.watch(m, conn), m.key, nil
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, cerr)
+		}
+		if errors.Is(err, ErrDestinationNotAllowed) {
+			return nil, "", fmt.Errorf("egress: chain %q, member %s: %w", chainID, m.key, err)
+		}
+		r.log.Debug("egress: member dial failed", "chain", chainID, "member", m.key, "target", addr,
+			"answered", answered(err), "err", err)
+		attempts = append(attempts, &MemberError{Key: m.key, Kind: m.spec.kind, Err: err, Answered: answered(err)})
+	}
+	if len(attempts) == 0 {
+		return nil, "", fmt.Errorf("%w: %q (%d down)", ErrNoUsableMember, chainID, skipped)
+	}
+	return nil, "", &DialError{ChainID: chainID, Attempts: attempts, Skipped: skipped, Untried: untried}
 }
 
 // dialMember makes one dial through m. It does not trust the dialer to keep to
