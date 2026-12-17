@@ -356,6 +356,9 @@ func (m *member) report(chainID string) *edgev1.MemberHealth {
 type recorded struct {
 	from, to status
 	failures int // the failures in a row
+	// unreachable and reachable are the datacenters that turned unreachable
+	// through the member in this round, and those that are reachable again.
+	unreachable, reachable []string
 }
 
 // exitRecorded is what the record of the answer of the echo services changed,
@@ -393,9 +396,15 @@ func (m *member) record(res probeResult, c checkConfig, now time.Time) recorded 
 		}
 		st.answered, st.latency = d.ok, d.latency
 		if d.ok {
+			if st.failStreak >= dcFailRounds {
+				rec.reachable = append(rec.reachable, d.addr)
+			}
 			st.failStreak = 0
 		} else {
 			st.failStreak++
+			if st.failStreak == dcFailRounds {
+				rec.unreachable = append(rec.unreachable, d.addr)
+			}
 		}
 	}
 

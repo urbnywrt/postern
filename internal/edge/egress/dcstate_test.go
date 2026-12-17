@@ -322,3 +322,53 @@ func TestARepeatedDatacenterIsCheckedOnce(t *testing.T) {
 		t.Error("reachable after two failed rounds")
 	}
 }
+
+// A datacenter that turns unreachable through a member, and back, is logged at
+// info once per transition; the rounds in between say nothing above debug.
+func TestDatacenterTransitionsAreLogged(t *testing.T) {
+	var lb logBuf
+	ds := newDialers("a")
+	sp := newScriptedProbe()
+	r := newRouter(lb.logger(), deps{newDialer: ds.factory(), probe: sp.probe, exit: sp.exit, clock: newFakeClock()})
+	const dcA, dcB = "149.154.167.51:443", "149.154.175.50:443"
+	if err := r.Apply([]*edgev1.Chain{chainOf("c1", mem("a", "direct")), chainOf("c2", mem("a", "direct"))},
+		&edgev1.HealthCheck{DcAddrs: []string{dcA, dcB}}); err != nil {
+		t.Fatal(err)
+	}
+	round := func(aOK bool) {
+		sp.set("a", probeResult{ok: true, latency: time.Millisecond, dcs: []dcResult{
+			{addr: dcA, ok: aOK, latency: time.Millisecond}, {addr: dcB, ok: true, latency: time.Millisecond},
+		}})
+		r.probeRound(context.Background(), false)
+	}
+	count := func(msg string) []map[string]any { return find(lb.records(t), "INFO", msg) }
+	const lost, back = "egress: datacenter unreachable through member", "egress: datacenter reachable again through member"
+
+	round(true)
+	round(true)
+	round(false)
+	if got := count(lost); len(got) != 0 {
+		t.Fatalf("logged after one failed round: %v", got)
+	}
+	round(false)
+	round(false)
+	round(false)
+	got := count(lost)
+	if len(got) != 1 {
+		t.Fatalf("%d logs of the datacenter turning unreachable, want 1: %s", len(got), lb.String())
+	}
+	if got[0]["member"] != "a" || got[0]["dc"] != dcA {
+		t.Errorf("the log: %v", got[0])
+	}
+	if chains, _ := got[0]["chains"].([]any); len(chains) != 2 || chains[0] != "c1" || chains[1] != "c2" {
+		t.Errorf("the log names the chains %v", got[0]["chains"])
+	}
+	round(true)
+	round(true)
+	if got := count(back); len(got) != 1 || got[0]["dc"] != dcA || got[0]["member"] != "a" {
+		t.Errorf("the logs of the datacenter coming back: %v", got)
+	}
+	if got := count(lost); len(got) != 1 {
+		t.Errorf("%d logs of turning unreachable in the end, want 1", len(got))
+	}
+}

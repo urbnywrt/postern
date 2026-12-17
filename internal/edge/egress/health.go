@@ -321,6 +321,12 @@ func (r *Router) logRecorded(cfg *config, m *member, res probeResult, rec record
 				"from", rec.from.String(), "to", rec.to.String(), "latency_ms", latencyMs(res.latency))
 		}
 	}
+	for _, dc := range rec.unreachable {
+		r.log.Info("egress: datacenter unreachable through member", "member", m.key, "chains", chains, "dc", dc)
+	}
+	for _, dc := range rec.reachable {
+		r.log.Info("egress: datacenter reachable again through member", "member", m.key, "chains", chains, "dc", dc)
+	}
 	r.log.Debug("egress: member checked", "member", m.key, "ok", res.ok, "status", rec.to.String(),
 		"latency_ms", latencyMs(res.latency), "reason", errText(res.err))
 }
