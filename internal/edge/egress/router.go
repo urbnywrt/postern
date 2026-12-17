@@ -216,11 +216,117 @@ type member struct {
 	probed      bool
 	earlyEnds   int       // early ends in a row of the connections through it (passive.go)
 	lastPassive time.Time // when the last passive round was asked for
+	downAt      time.Time // when it last went down; zero when it never did
+	// dcs are the datacenters of the health check, by the string of the
+	// configuration, and what each did through the member.
+	dcs map[string]*dcState
 
 	passiveBusy atomic.Bool // a passive round of it runs
 }
 
 func (m *member) isDown() bool { return m.down.Load() }
+
+const (
+	// dcFailRounds is the number of rounds in a row that a datacenter fails
+	// through a member before it is unreachable through it. One answer makes it
+	// reachable again.
+	dcFailRounds = 2
+	// unsettledFor is how long a member that went down counts as unsettled.
+	unsettledFor = 15 * time.Minute
+)
+
+// dcState is what a datacenter did through a member.
+type dcState struct {
+	subnet     netip.Prefix  // the IPv4 /24 of the datacenter; not valid for a name or an IPv6 address
+	failStreak int           // rounds in a row in which it did not answer
+	answered   bool          // it answered in the last round
+	latency    time.Duration // the time of that answer
+}
+
+// dcSubnet returns the IPv4 /24 of a datacenter that is an address and a port,
+// and nothing for a name: the address a name stands for is not known here.
+func dcSubnet(dc string) netip.Prefix {
+	ap, err := netip.ParseAddrPort(dc)
+	if err != nil || !ap.Addr().Unmap().Is4() {
+		return netip.Prefix{}
+	}
+	p, _ := ap.Addr().Unmap().Prefix(24)
+	return p
+}
+
+// keepDCs makes the datacenters of the member those of dcAddrs: the state of the
+// ones that stay is kept, the ones that are gone are dropped, and the new ones
+// were never checked.
+func (m *member) keepDCs(dcAddrs []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.keepDCsLocked(dcAddrs)
+}
+
+func (m *member) keepDCsLocked(dcAddrs []string) {
+	next := make(map[string]*dcState, len(dcAddrs))
+	for _, dc := range dcAddrs {
+		st := m.dcs[dc]
+		if st == nil {
+			st = &dcState{subnet: dcSubnet(dc)}
+		}
+		next[dc] = st
+	}
+	m.dcs = next
+}
+
+// reachable reports whether the member can reach target, as far as the
+// datacenters of the health check tell. It is false only when target is an IPv4
+// address in the /24 of one datacenter at least, and every datacenter of that
+// /24 failed the last 2 rounds in a row through the member. A datacenter that
+// was never checked counts as reachable, and so does any other address.
+func (m *member) reachable(target netip.Addr) bool {
+	target = target.Unmap()
+	if !target.Is4() {
+		return true
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	failed := false
+	for _, st := range m.dcs {
+		if !st.subnet.IsValid() || !st.subnet.Contains(target) {
+			continue
+		}
+		if st.failStreak < dcFailRounds {
+			return true
+		}
+		failed = true
+	}
+	return !failed
+}
+
+// latencyTo returns the latency of the member to target: the lowest of the
+// datacenters in the /24 of target that answered in the last round, and when
+// there are none, the latency of the member. 0 when nothing is known.
+func (m *member) latencyTo(target netip.Addr) time.Duration {
+	target = target.Unmap()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var best time.Duration
+	if target.Is4() {
+		for _, st := range m.dcs {
+			if st.answered && st.subnet.IsValid() && st.subnet.Contains(target) && (best == 0 || st.latency < best) {
+				best = st.latency
+			}
+		}
+	}
+	if best == 0 {
+		best = m.latency
+	}
+	return best
+}
+
+// unsettled reports whether the member went down at most 15 minutes before now.
+func (m *member) unsettled(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return !m.downAt.IsZero() && now.Sub(m.downAt) <= unsettledFor
+}
 
 func (m *member) wasProbed() bool {
 	m.mu.Lock()
@@ -269,12 +375,28 @@ type exitRecorded struct {
 // symmetric: fail_threshold failures in a row take a member down, and
 // recover_threshold successes in a row bring it back up. A success interrupts the
 // failures and a failure interrupts the successes.
+//
+// Each datacenter of c is recorded as well, for reachable and latencyTo; one that
+// the round did not check is left as it was.
 func (m *member) record(res probeResult, c checkConfig, now time.Time) recorded {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec := recorded{from: m.status}
 	m.probed = true
 	m.checked = now
+	m.keepDCsLocked(c.dcAddrs)
+	for _, d := range res.dcs {
+		st := m.dcs[d.addr]
+		if st == nil {
+			continue // the configuration dropped it during the round
+		}
+		st.answered, st.latency = d.ok, d.latency
+		if d.ok {
+			st.failStreak = 0
+		} else {
+			st.failStreak++
+		}
+	}
 
 	if res.ok {
 		m.failStreak = 0
@@ -294,6 +416,7 @@ func (m *member) record(res probeResult, c checkConfig, now time.Time) recorded 
 		if m.status != statusDown && m.failStreak >= c.failThreshold {
 			m.status = statusDown
 			m.latency = 0
+			m.downAt = now
 		}
 	}
 	m.down.Store(m.status == statusDown)
@@ -543,6 +666,11 @@ func (r *Router) Apply(chains []*edgev1.Chain, hc *edgev1.HealthCheck) error {
 		next.byID[id] = ch
 	}
 
+	// Only now that the configuration is good: one that fails leaves the members
+	// as they were.
+	for _, m := range next.members {
+		m.keepDCs(check.dcAddrs)
+	}
 	r.cur.Store(next)
 	if check.interval != old.check.interval {
 		select {

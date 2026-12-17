@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -782,8 +783,9 @@ func newProbeRouter(clk clock) *Router {
 	return newRouter(quiet, deps{clock: clk})
 }
 
-func TestProbeTriesDatacentersInOrderAndStopsAtTheFirstThatAnswers(t *testing.T) {
-	clk := newFakeClock()
+// Every datacenter is checked in every round, and the member passes when one
+// answers; what each did is in the result, in the order of the configuration.
+func TestProbeChecksEveryDatacenterAndPassesWhenOneAnswers(t *testing.T) {
 	dcs := []string{"192.0.2.1:443", "192.0.2.2:443", "192.0.2.3:443", "192.0.2.4:443"}
 	d := &fakeDialer{}
 	d.fn = func(_ context.Context, addr string) (net.Conn, error) {
@@ -791,21 +793,29 @@ func TestProbeTriesDatacentersInOrderAndStopsAtTheFirstThatAnswers(t *testing.T)
 		case dcs[0]:
 			return nil, opErr(syscall.ECONNREFUSED)
 		case dcs[1]:
-			return dcPipe(dcHangsUp), nil // connects, and hangs up: a direct member goes on
+			return dcPipe(dcHangsUp), nil // connects, and hangs up
 		}
-		clk.Advance(120 * time.Millisecond) // the time the dial takes
 		return dcPipe(dcAnswers), nil
 	}
-	r := newProbeRouter(clk)
+	r := newProbeRouter(newFakeClock())
 	res := r.probeMember(context.Background(), &member{key: "m", spec: memberSpec{kind: KindDirect}, dialer: d}, checkConfig{timeout: time.Second, dcAddrs: dcs})
 	if !res.ok || res.aborted || res.err != nil {
 		t.Fatalf("result %+v, want a success", res)
 	}
-	if res.latency != 120*time.Millisecond {
-		t.Errorf("latency %v, want 120ms: the time of the check that passed", res.latency)
+	got := d.calls()
+	slices.Sort(got)
+	if strings.Join(got, ",") != strings.Join(dcs, ",") {
+		t.Errorf("dialed %v, want every datacenter", got)
 	}
-	if got := d.calls(); strings.Join(got, ",") != strings.Join(dcs[:3], ",") {
-		t.Errorf("dialed %v, want the first three in order", got)
+	var oks []bool
+	for i, dr := range res.dcs {
+		if dr.addr != dcs[i] {
+			t.Errorf("result %d is of %s, want %s", i, dr.addr, dcs[i])
+		}
+		oks = append(oks, dr.ok)
+	}
+	if fmt.Sprint(oks) != "[false false true true]" {
+		t.Errorf("answered %v, want [false false true true]", oks)
 	}
 }
 
@@ -854,16 +864,13 @@ func TestProbeStopsWithItsContext(t *testing.T) {
 	if !res.aborted || res.ok {
 		t.Errorf("result %+v, want one that was cut short", res)
 	}
-	if got := d.calls(); len(got) != 1 {
-		t.Errorf("dialed %v after the context was done", got)
-	}
 }
 
-// Each datacenter has the timeout of the check, and the check of a member has
-// twice that in all: a member that never answers costs a round 8 s and not 20,
+// Each datacenter has the timeout of the check, and the datacenters are checked
+// side by side: a member that never answers costs a round 4 s and not 20,
 // however many datacenters there are, which counts on a node with a hundred
 // members.
-func TestProbeOfAMemberHasTwiceTheTimeoutInAll(t *testing.T) {
+func TestProbeOfAMemberThatNeverAnswersTakesOneTimeout(t *testing.T) {
 	for name, dial := range map[string]func(context.Context, string) (net.Conn, error){
 		"dials that hang":       hang,
 		"datacenters that hold": func(context.Context, string) (net.Conn, error) { return dcPipe(dcSilent), nil },
@@ -877,11 +884,11 @@ func TestProbeOfAMemberHasTwiceTheTimeoutInAll(t *testing.T) {
 				if res.ok || res.aborted || !errors.Is(res.err, context.DeadlineExceeded) {
 					t.Errorf("result %+v, want a failure for want of time", res)
 				}
-				if got := time.Since(start); got != 8*time.Second {
-					t.Errorf("the check took %v, want 2 x 4s", got)
+				if got := time.Since(start); got != 4*time.Second {
+					t.Errorf("the check took %v, want 4s", got)
 				}
-				if got := len(d.calls()); got != 2 {
-					t.Errorf("%d datacenters were dialed, want 2", got)
+				if got := len(d.calls()); got != len(defaultDCs) {
+					t.Errorf("%d datacenters were dialed, want %d", got, len(defaultDCs))
 				}
 			})
 		})
@@ -943,10 +950,10 @@ func startEarlyAckProxy(t *testing.T, kind, then string) (string, func() int) {
 	return ln.Addr().String(), func() int { return int(connects.Load()) }
 }
 
-// A proxy that acknowledged a CONNECT and then hung up has a broken way out:
-// the check of the member stops there for the round, and the other datacenters
-// are not dialed through it. A round of such a member costs one dial.
-func TestProbeOfAProxyThatHangsUpAfterTheConnectStopsThere(t *testing.T) {
+// A proxy that acknowledged a CONNECT and then hung up has a broken way out to
+// that datacenter: the member fails it. Every datacenter is asked for, for the
+// way out to one may work when the way out to another does not.
+func TestProbeOfAProxyThatHangsUpAfterTheConnectFails(t *testing.T) {
 	for _, kind := range []string{KindSOCKS5, KindHTTP} {
 		t.Run(kind, func(t *testing.T) {
 			addr, connects := startEarlyAckProxy(t, kind, "hang up")
@@ -962,17 +969,16 @@ func TestProbeOfAProxyThatHangsUpAfterTheConnectStopsThere(t *testing.T) {
 			if res.ok || res.aborted || !closed {
 				t.Errorf("result %+v (%v), want a failure: the proxy hung up", res, res.err)
 			}
-			if n := connects(); n != 1 {
-				t.Errorf("%d datacenters were asked for through the proxy, want 1", n)
+			if n := connects(); n != len(defaultDCs) {
+				t.Errorf("%d datacenters were asked for through the proxy, want %d", n, len(defaultDCs))
 			}
 		})
 	}
 }
 
 // One round through a proxy that acknowledges every CONNECT and never brings
-// an answer costs the member twice the timeout at most, however many
-// datacenters there are.
-func TestOneRoundThroughASilentEarlyAckProxyCostsTwiceTheTimeoutAtMost(t *testing.T) {
+// an answer costs the member one timeout, however many datacenters there are.
+func TestOneRoundThroughASilentEarlyAckProxyCostsOneTimeout(t *testing.T) {
 	const timeout = 200 * time.Millisecond
 	addr, connects := startEarlyAckProxy(t, KindSOCKS5, "silent")
 	d, err := NewMemberDialer(&edgev1.ChainMember{Key: "p", Kind: KindSOCKS5, Addr: addr}, timeout)
@@ -986,11 +992,11 @@ func TestOneRoundThroughASilentEarlyAckProxyCostsTwiceTheTimeoutAtMost(t *testin
 	if res.ok || res.aborted {
 		t.Errorf("result %+v, want a failure", res)
 	}
-	if elapsed < 2*timeout || elapsed > 4*timeout {
-		t.Errorf("the round of the member took %v, want 2 x %v", elapsed, timeout)
+	if elapsed < timeout || elapsed >= 2*timeout {
+		t.Errorf("the round of the member took %v, want %v", elapsed, timeout)
 	}
-	if n := connects(); n != 2 {
-		t.Errorf("%d datacenters were asked for through the proxy, want 2", n)
+	if n := connects(); n != len(defaultDCs) {
+		t.Errorf("%d datacenters were asked for through the proxy, want %d", n, len(defaultDCs))
 	}
 }
 
@@ -1006,8 +1012,8 @@ func TestProbeBoundsTheExchangeByTheTimeout(t *testing.T) {
 		if res.ok || res.aborted || !errors.Is(res.err, context.DeadlineExceeded) {
 			t.Errorf("result %+v, want a failure for want of time", res)
 		}
-		if got := time.Since(start); got != 8*time.Second {
-			t.Errorf("two datacenters took %v, want 2 x 4s", got)
+		if got := time.Since(start); got != 4*time.Second {
+			t.Errorf("two datacenters took %v, want 4s: they are checked side by side", got)
 		}
 	})
 }

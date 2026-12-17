@@ -125,9 +125,18 @@ func newCheckConfig(hc *edgev1.HealthCheck) (checkConfig, error) {
 // probeResult is what the check of the datacenters through a member found out.
 type probeResult struct {
 	ok      bool          // a datacenter answered with its resPQ
-	latency time.Duration // the time from the start of the dial to the resPQ
+	latency time.Duration // the lowest of the datacenters that answered, from the start of the dial to the resPQ
 	err     error         // why no datacenter did, the error of the last; nil when one did
 	aborted bool          // the check was cut short by its context: it found nothing out
+	dcs     []dcResult    // each datacenter, in the order of the configuration
+}
+
+// dcResult is what the check of one datacenter through a member found out.
+type dcResult struct {
+	addr    string // as the configuration has it
+	ok      bool
+	latency time.Duration
+	err     error
 }
 
 // exitResult is what the echo services said of the exit address of a member.
@@ -152,11 +161,11 @@ type (
 // The first round begins at once, and each begins an interval after the one before
 // it began; a round that takes longer than the interval is followed by the next
 // without a pause. In a round every member is probed, once however many chains it
-// is in, a few at a time (up to 32). A probe checks the datacenters of the health
-// check through the member, in order: it dials one and sends it the first message
+// is in, a few at a time (up to 32). A probe checks every datacenter of the health
+// check through the member at once: it dials each and sends it the first message
 // of MTProto's key exchange (probe.DCPing), and the member passes if a datacenter
-// answers it with its resPQ; the check of a member has twice the timeout in all
-// (see probeMember). Then it asks the echo services of the health check for the
+// answers it with its resPQ (see probeMember). What each datacenter did is kept
+// as well (member.reachable). Then it asks the echo services of the health check for the
 // exit address of the member, in order, and takes the first answer.
 //
 // Hysteresis turns the passes and the failures into the status of the member:
@@ -326,40 +335,52 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// probeMember checks the datacenters through one member (checkDC), in order: the
-// first that answers settles it, and the time it took is the latency. A member
-// for which none answers fails, with the error of the last that was checked.
+// probeMember checks every datacenter through one member at once (checkDC). The
+// member passes when at least one answers, and its latency is the lowest of the
+// datacenters that answered. A member for which none answers fails, with the
+// error of the last datacenter in the order of the configuration. The result
+// keeps what each datacenter did, for the state of the member (member.record):
+// a member can reach one datacenter and not another, and the connections to the
+// one it cannot reach should not go through it.
 //
-// A member has twice the timeout for its check in all, whatever the number of
-// datacenters: a datacenter is given its timeout, or what is left of that when
-// it is less, and the ones after the time is up are not checked. And a proxy
-// that acknowledged the CONNECT to a datacenter and then hung up, the failure of
-// Xray whose way out is broken, has failed the round: the other datacenters
-// would fare no better through it, and are not dialed. A round of the checks
-// thus costs a member that does not work two timeouts at most, which counts on a
-// node with a hundred members.
+// Each datacenter has the timeout, and the member twice that in all as a bound.
+// The checks run side by side, so a round costs a member that does not work one
+// timeout, however many datacenters there are.
 func (r *Router) probeMember(ctx context.Context, m *member, c checkConfig) probeResult {
 	budget, cancel := context.WithTimeout(ctx, 2*c.timeout)
 	defer cancel()
-	// The time is up at the deadline itself, as in Router.Dial.
-	end, _ := budget.Deadline()
-	proxy := m.spec.kind == KindSOCKS5 || m.spec.kind == KindHTTP
-	var res probeResult
-	for _, dc := range c.dcAddrs {
-		if !time.Now().Before(end) {
-			break
+	dcs := make([]dcResult, len(c.dcAddrs))
+	var wg sync.WaitGroup
+	for i, dc := range c.dcAddrs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// A panic here would take the node down: it is the failure of the
+			// datacenter instead, and probeOne logs nothing of it.
+			defer func() {
+				if p := recover(); p != nil {
+					dcs[i] = dcResult{addr: dc, err: fmt.Errorf("the check panicked: %v", p)}
+				}
+			}()
+			latency, err := r.checkDC(budget, m, dc, c.timeout)
+			dcs[i] = dcResult{addr: dc, ok: err == nil, latency: latency, err: err}
+		}()
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return probeResult{aborted: true}
+	}
+	res := probeResult{dcs: dcs}
+	for _, d := range dcs {
+		switch {
+		case d.ok && (!res.ok || d.latency < res.latency):
+			res.ok, res.latency = true, d.latency
+		case !d.ok:
+			res.err = fmt.Errorf("datacenter %s: %w", d.addr, d.err)
 		}
-		latency, acked, err := r.checkDC(budget, m, dc, c.timeout)
-		if err == nil {
-			return probeResult{ok: true, latency: latency}
-		}
-		if ctx.Err() != nil {
-			return probeResult{aborted: true}
-		}
-		res.err = fmt.Errorf("datacenter %s: %w", dc, err)
-		if proxy && acked && hungUp(err) {
-			break
-		}
+	}
+	if res.ok {
+		res.err = nil
 	}
 	return res
 }
@@ -376,21 +397,20 @@ func hungUp(err error) bool {
 // made it, as the SOCKS inbound of Xray does, takes the request and hangs up when
 // its way out fails, and a connection alone proves nothing (F1). The dial and the
 // exchange have timeout between them; the latency is the time from the start of
-// the dial to the resPQ. acked says that the dial succeeded: the connection was
-// made, or the proxy said it was.
-func (r *Router) checkDC(ctx context.Context, m *member, dc string, timeout time.Duration) (latency time.Duration, acked bool, err error) {
+// the dial to the resPQ.
+func (r *Router) checkDC(ctx context.Context, m *member, dc string, timeout time.Duration) (time.Duration, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := r.d.clock.Now()
 	conn, err := dialMember(ctx, timeout, m, dc)
 	if err != nil {
-		return 0, false, err
+		return 0, err
 	}
 	defer func() { _ = conn.Close() }()
 	if err := probe.DCPing(ctx, conn); err != nil {
-		return 0, true, err
+		return 0, err
 	}
-	return r.d.clock.Now().Sub(start), true, nil
+	return r.d.clock.Now().Sub(start), nil
 }
 
 // probeExit asks the echo services for the exit address of a member, in order,
