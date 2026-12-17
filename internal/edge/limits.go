@@ -74,24 +74,25 @@ func (p *proxyStats) admitExempt(backend string) *lease {
 }
 
 // promote makes the exempt connection of l, from ip, an ordinary connection of
-// ip, as admit would let it in under lim at now; or tells which limit it would
-// be over, and leaves it as it is. It counts nothing new in conns_total, nor in
-// backend_active: the connection was counted at its accept. A lease that is
-// not exempt, or released already, is left as it is.
-func (l *lease) promote(ip netip.Addr, lim limits, now time.Time, window time.Duration) (over string) {
+// ip, as admit would let it in under lim at now, and reports true; or reports
+// false and the limit it would be over, and leaves it as it is. It counts
+// nothing new in conns_total, nor in backend_active: the connection was
+// counted at its accept. A lease that is not exempt, or released already, is
+// left as it is: false and no limit.
+func (l *lease) promote(ip netip.Addr, lim limits, now time.Time, window time.Duration) (promoted bool, over string) {
 	p := l.p
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if l.released || l.ip.Load() != nil {
-		return ""
+		return false, ""
 	}
 	st, over := p.takeLocked(ip, lim, now, window)
 	if st == nil {
-		return over
+		return false, over
 	}
 	p.exempt--
 	l.ip.Store(st)
-	return ""
+	return true, ""
 }
 
 // admit lets a connection from ip, relayed to backend, in under lim, or tells

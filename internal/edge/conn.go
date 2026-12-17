@@ -261,15 +261,19 @@ func (e *Edge) handle(t *table, addr netip.AddrPort, l *listenerEntry, f *flow, 
 			ls = r.stats.admitExempt(backend)
 		}
 		if ls != nil {
+			// The limits are those of the table the connection was accepted
+			// under, as for any connection: a later configuration does not
+			// change them.
 			ip, lim, window := client.Addr(), r.limits, t.deviceIdle
 			stop := e.afterFunc(exemptLifetime-time.Since(at), func() {
-				if over := ls.promote(ip, lim, e.now(), window); over != "" {
+				switch promoted, over := ls.promote(ip, lim, e.now(), window); {
+				case promoted:
+					e.log.Debug("edge: a connection from a probe source outlived a probe: a client now", "listener", l.id, "proxy", r.proxyID)
+				case over != "":
 					e.log.Debug("edge: a connection from a probe source outlived a probe, over the "+over+" limit: closed",
 						"listener", l.id, "proxy", r.proxyID)
 					f.close()
-					return
 				}
-				e.log.Debug("edge: a connection from a probe source outlived a probe: a client now", "listener", l.id, "proxy", r.proxyID)
 			})
 			defer stop()
 			e.log.Debug("edge: a probe of the panel", "listener", l.id, "proxy", r.proxyID)

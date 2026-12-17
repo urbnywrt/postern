@@ -121,8 +121,8 @@ per proxy at once (the rest are ordinary clients), and its bytes are still count
 traffic. The exemption lasts 30 s from the accept, which is more than a probe takes: a connection
 still open then becomes an ordinary client of its address, under the limits of its proxy, or is
 closed when they leave it no room. So the owner's own devices behind the panel's address (a home
-network) are served as clients, while nobody gets a lasting unlimited session from that address. The addresses are the last IPv4 and IPv6 address each node saw the
-panel connect from, plus the **Extra probe sources** of Settings (single addresses, at most 16,
+network) are served as clients, while nobody gets a lasting unlimited session from that address.
+The addresses are the last IPv4 and IPv6 address each node saw the panel connect from, plus the **Extra probe sources** of Settings (single addresses, at most 16,
 for a panel behind several addresses). Settings lists what each node learned and warns when an
 address is shared (private or in 100.64.0.0/10): everyone behind a shared address would be
 exempt from the limits.
