@@ -37,7 +37,7 @@ func TestIntegrationCheckRealDatacenters(t *testing.T) {
 	cfg := r.cur.Load()
 	for _, m := range cfg.members {
 		for _, dc := range defaultDCs {
-			latency, _, err := r.checkDC(context.Background(), m, dc, cfg.check.timeout)
+			latency, err := r.checkDC(context.Background(), m, dc, cfg.check.timeout)
 			if err != nil {
 				t.Errorf("%s through the %s member: %v", dc, m.key, err)
 				continue
