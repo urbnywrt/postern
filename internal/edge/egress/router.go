@@ -13,10 +13,11 @@
 // an upstream SOCKS5 or HTTP proxy, or the loopback port of a process that
 // Postern runs (Xray, Psiphon), which is a SOCKS5 proxy as well.
 //
-// The router dials through the first member of the chain that is not down, and
-// goes on to the next when that fails, within twice the timeout of a member in
-// all. Which members are down is found out by checks that exchange the first
-// message of MTProto with Telegram datacenters through every member, with
+// The router races a connection through the members of the chain that are not
+// down: the first starts, the next is added when it does not connect or answer
+// in time, and the first to send a byte back wins. Which members are down is
+// found out by checks that exchange the first message of MTProto with Telegram
+// datacenters through every member, with
 // hysteresis (RunHealth): a proxy that says yes to a connection it has not made
 // does not pass for that. A member that was never checked is taken to work.
 //
@@ -689,30 +690,41 @@ func (r *Router) Apply(chains []*edgev1.Chain, hc *edgev1.HealthCheck) error {
 }
 
 // Dial connects to addr, "host:port", through the chain chainID, and returns the
-// connection with the key of the member that made it.
+// connection with the key of the member whose dial succeeded first.
 //
-// The members are tried in the order of the chain. A member that is down is
-// skipped, one that is not known yet is tried. Each is given the timeout of the
-// health check for its dial, the handshake with its proxy included, and the dial
-// as a whole has twice that: a member is given what is left of it when that is
-// less, and the members after the one that used it up are not tried
-// (DialError.Untried). An engine waits for that long at most, whatever the
-// chain is like.
+// A member that is down is left out, one that is not known yet is a candidate.
+// The candidates are in the order of the chain, but the members that cannot
+// reach the target's datacenter come last, and within each part the members
+// that went down in the last 15 minutes come after the others (candidates).
 //
-// When a member fails, the next is tried. A failure that comes with an answer of
-// the proxy, a failure reply of a SOCKS5 proxy or an HTTP status of an HTTP proxy,
-// is one of the target and the member is not to blame for it (MemberError.Answered);
-// the next member is tried all the same, since it comes out somewhere else. A dial
-// that fails is not held against a member: only the checks of the datacenters take
-// a member down, for a target that is not there fails dials through a member that
-// is perfectly well. The connection of a proxy member is watched for early ends,
-// which ask for a check of the member at once (see passive.go); the check decides.
+// With one candidate, the connection is the member's own. With more, it races
+// them (race.go): the next candidate is added when the last one has not
+// connected, or after the engine's first write not answered, within its
+// stagger, or at once when every racer has failed or ended without a byte; the
+// first racer that sends a byte wins and the others are closed. Dial returns
+// when the first racer connects.
+//
+// Each dial through a member has the timeout of the health check, the handshake
+// with its proxy included, and the dials until Dial returns have twice that in
+// all: the candidates left when that is up are not tried (DialError.Untried). An
+// engine waits for that long at most, whatever the chain is like.
+//
+// A failure that comes with an answer of the proxy, a failure reply of a SOCKS5
+// proxy or an HTTP status of an HTTP proxy, is one of the target and the member
+// is not to blame for it (MemberError.Answered); the next member is tried all the
+// same, since it comes out somewhere else. A dial that fails is not held against a
+// member: only the checks of the datacenters take a member down, for a target that
+// is not there fails dials through a member that is perfectly well. The connection
+// of a proxy member is watched for early ends, which ask for a check of the member
+// at once (see passive.go); the check decides.
 //
 // A destination that the policy of the dial does not allow (see
 // withDestinationPolicy) ends the dial with an error that wraps
 // ErrDestinationNotAllowed, and no further member is tried: it would be asked for
-// the same destination. When the caller's ctx is done, Dial stops at once and
-// returns its error, and no further member is tried either.
+// the same destination. When the caller's ctx is done before Dial returns, Dial
+// stops at once and returns its error. After Dial returned, ctx no longer
+// matters: the race goes on until the connection is closed, and its values (the
+// destination policy) go to the racers added later.
 //
 // If every member is down the error is ErrNoUsableMember, and if the members that
 // were tried all failed it is a *DialError. A chain that is not known is
@@ -726,45 +738,31 @@ func (r *Router) Dial(ctx context.Context, chainID, addr string) (net.Conn, stri
 	if len(ch.members) == 0 {
 		return nil, "", fmt.Errorf("%w: %q", ErrNoMembers, chainID)
 	}
-	timeout := cfg.check.timeout
-	budget, cancel := context.WithTimeout(ctx, 2*timeout)
-	defer cancel()
-	// The time is up at the deadline itself, also when the timer of budget has
-	// not yet done its work: a member whose own timeout ends with it returns at
-	// that very moment, and the next one must not be dialed with no time left.
-	end, _ := budget.Deadline()
-	var attempts []*MemberError
-	skipped, untried := 0, 0
-	for _, m := range ch.members {
-		if m.isDown() {
-			skipped++
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, err)
-		}
-		if !time.Now().Before(end) {
-			untried++
-			continue
-		}
-		conn, err := dialMember(budget, timeout, m, addr)
-		if err == nil {
-			return r.watch(m, conn), m.key, nil
-		}
-		if cerr := ctx.Err(); cerr != nil {
-			return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, cerr)
-		}
-		if errors.Is(err, ErrDestinationNotAllowed) {
-			return nil, "", fmt.Errorf("egress: chain %q, member %s: %w", chainID, m.key, err)
-		}
-		r.log.Debug("egress: member dial failed", "chain", chainID, "member", m.key, "target", addr,
-			"answered", answered(err), "err", err)
-		attempts = append(attempts, &MemberError{Key: m.key, Kind: m.spec.kind, Err: err, Answered: answered(err)})
-	}
-	if len(attempts) == 0 {
+	cands := r.candidates(ch, addr)
+	skipped := len(ch.members) - len(cands)
+	if len(cands) == 0 {
 		return nil, "", fmt.Errorf("%w: %q (%d down)", ErrNoUsableMember, chainID, skipped)
 	}
-	return nil, "", &DialError{ChainID: chainID, Attempts: attempts, Skipped: skipped, Untried: untried}
+	if err := ctx.Err(); err != nil {
+		return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, err)
+	}
+	if len(cands) > 1 {
+		return r.race(ctx, cfg, chainID, addr, cands, skipped)
+	}
+	m := cands[0]
+	conn, err := dialMember(ctx, cfg.check.timeout, m, addr)
+	if err == nil {
+		return r.watch(m, conn), m.key, nil
+	}
+	if cerr := ctx.Err(); cerr != nil {
+		return nil, "", fmt.Errorf("egress: chain %q: %w", chainID, cerr)
+	}
+	if errors.Is(err, ErrDestinationNotAllowed) {
+		return nil, "", fmt.Errorf("egress: chain %q, member %s: %w", chainID, m.key, err)
+	}
+	r.log.Debug("egress: member dial failed", "chain", chainID, "member", m.key, "target", addr,
+		"answered", answered(err), "err", err)
+	return nil, "", &DialError{ChainID: chainID, Attempts: []*MemberError{{Key: m.key, Kind: m.spec.kind, Err: err, Answered: answered(err)}}, Skipped: skipped}
 }
 
 // dialMember makes one dial through m. It does not trust the dialer to keep to
