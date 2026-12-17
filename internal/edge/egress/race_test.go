@@ -685,3 +685,132 @@ func TestRaceContainsAPanic(t *testing.T) {
 		t.Errorf("the log of the panic: %v", recs)
 	}
 }
+
+// lateConn is a racer's connection whose writes fail, and whose first bytes
+// come only when the test releases them, after the race has dropped it.
+type lateConn struct {
+	net.Conn
+	release chan struct{}
+	read    chan struct{} // closed when Read has returned the bytes
+}
+
+func (c *lateConn) Write([]byte) (int, error) { return 0, syscall.ECONNRESET }
+func (c *lateConn) Close() error              { return nil }
+func (c *lateConn) Read(p []byte) (int, error) {
+	<-c.release
+	defer close(c.read)
+	return copy(p, "late"), nil
+}
+
+// A racer that the race dropped never wins with bytes that come after: a
+// write to it failed, so the stream through it misses a chunk.
+func TestRaceDeadRacerNeverWins(t *testing.T) {
+	var lb logBuf
+	near, far := net.Pipe()
+	t.Cleanup(func() { _ = near.Close(); _ = far.Close() })
+	late := &lateConn{Conn: near, release: make(chan struct{}), read: make(chan struct{})}
+	ds := newDialers("a", "b")
+	ds.get("a").fn = func(context.Context, string) (net.Conn, error) { return late, nil }
+	ds.get("b").fn = failing(opErr(syscall.ECONNREFUSED))
+	r := raceRouter(t, newFakeClock(), ds, "a", "b")
+	r.log = lb.logger()
+
+	conn, _ := dialRace(t, r)
+	if _, err := conn.Write([]byte("ping")); err != nil {
+		t.Fatalf("write: %v (b was a candidate left)", err)
+	}
+	// a is dropped, b is added at once and refused: the race is lost.
+	_ = conn.SetReadDeadline(time.Now().Add(ioTimeout))
+	if n, err := conn.Read(make([]byte, 8)); n != 0 || err == nil {
+		t.Fatalf("read %d, %v; want the end of the race", n, err)
+	}
+	close(late.release)
+	<-late.read
+	time.Sleep(50 * time.Millisecond)
+	if n, err := conn.Read(make([]byte, 8)); n != 0 || err == nil {
+		t.Errorf("read %d, %v after the dead racer's bytes; want the end of the race", n, err)
+	}
+	if recs := find(lb.records(t), "ERROR", "egress: panic in a race"); len(recs) != 0 {
+		t.Errorf("the race panicked: %v", recs)
+	}
+}
+
+// Write, CloseWrite, Close, Read and the deadlines, all at once against races
+// that are under way: no panic, no deadlock, no goroutine left behind.
+func TestRaceStress(t *testing.T) {
+	a := startMember(t, silentPeer)
+	b := startMember(t, func(p *peer) {
+		p.pump(func(chunk, _ []byte) {
+			time.Sleep(2 * time.Millisecond)
+			_, _ = p.c.Write(chunk)
+		})
+	})
+	c := startMember(t, hangsUp)
+	before := settledGoroutines()
+
+	var lb logBuf
+	for i := range 30 {
+		ds := newDialers("a", "b", "c")
+		ds.get("a").fn = dialTo(a.addr)
+		ds.get("b").fn = dialTo(b.addr)
+		ds.get("c").fn = dialTo(c.addr)
+		clk := newFakeClock()
+		r := raceRouter(t, clk, ds, "a", "b", "c")
+		r.log = lb.logger()
+		conn, _, err := r.Dial(context.Background(), "c", target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stop := make(chan struct{})
+		var wg sync.WaitGroup
+		loop := func(f func(j int)) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for j := 0; ; j++ {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					f(j)
+				}
+			}()
+		}
+		loop(func(int) { _, _ = conn.Write([]byte("chunk")) })
+		loop(func(int) { _, _ = conn.Read(make([]byte, 64)) })
+		loop(func(j int) {
+			d := time.Duration(j%5-1) * time.Millisecond // some in the past
+			switch j % 3 {
+			case 0:
+				_ = conn.SetDeadline(time.Now().Add(d))
+			case 1:
+				_ = conn.SetReadDeadline(time.Now().Add(d))
+			default:
+				_ = conn.SetWriteDeadline(time.Now().Add(d))
+			}
+		})
+		loop(func(int) {
+			clk.Advance(100 * time.Millisecond)
+			time.Sleep(100 * time.Microsecond)
+		})
+		time.Sleep(time.Duration(i%7) * time.Millisecond)
+		if i%2 == 0 {
+			_ = conn.(*raceConn).CloseWrite()
+		}
+		time.Sleep(time.Duration(i%5) * time.Millisecond)
+		_ = conn.Close()
+		close(stop)
+		done := make(chan struct{})
+		go func() { wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(ioTimeout):
+			t.Fatalf("iteration %d: the users of the connection are stuck after Close", i)
+		}
+	}
+	if recs := find(lb.records(t), "ERROR", "egress: panic in a race"); len(recs) != 0 {
+		t.Errorf("the race panicked: %v", recs)
+	}
+	waitFor(t, func() bool { return runtime.NumGoroutine() <= before }, "the goroutines to return to %d (now %d)", before, runtime.NumGoroutine())
+}

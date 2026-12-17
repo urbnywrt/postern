@@ -36,7 +36,12 @@ const (
 	staggerNone   = time.Second // the stagger of a member whose latency is not known
 )
 
-var errWriteClosed = errors.New("egress: write after the write side was closed")
+var (
+	errWriteClosed = errors.New("egress: write after the write side was closed")
+	// errReplayTooLarge ends a racer that connected after more was written than
+	// the race keeps to replay.
+	errReplayTooLarge = errors.New("egress: the racer connected after more than 64 KiB was written")
+)
 
 // candidates returns the members of ch that a connection to addr races, in
 // order; the members that are down are left out. The order is
@@ -156,7 +161,8 @@ type raceConn struct {
 	noMore     bool // the race was settled without an answer: no racer is added
 	lost       bool // every racer ended and no candidate is left
 	closed     bool
-	settled    chan struct{} // closed at the win, or when the race is lost
+	settled    chan struct{} // closed at the win, or when the race is lost (settleLocked)
+	isSettled  bool
 	returned   bool          // the result of Dial is in
 	ready      chan struct{} // closed when the result of Dial is in
 	dialErr    error
@@ -336,7 +342,15 @@ func (c *raceConn) loseLocked(timeUp bool) {
 		return
 	}
 	c.lost = true
-	close(c.settled)
+	c.settleLocked()
+}
+
+// settleLocked closes settled, once: the race is won or lost.
+func (c *raceConn) settleLocked() {
+	if !c.isSettled {
+		c.isSettled = true
+		close(c.settled)
+	}
 }
 
 func (c *raceConn) indexOf(key string) int {
@@ -382,7 +396,11 @@ func (c *raceConn) contain() {
 	}
 	c.log.Error("egress: panic in a race", "chain", c.chainID, "target", c.addr,
 		"panic", fmt.Sprint(p), "stack", string(debug.Stack()))
-	c.mu.Lock()
+	// A panic under mu leaves it locked: the race cannot be ended then, but the
+	// process lives.
+	if !c.mu.TryLock() {
+		return
+	}
 	if !c.returned {
 		c.dialErr = fmt.Errorf("egress: chain %q: panic in a race: %v", c.chainID, p)
 		c.returned = true
@@ -423,6 +441,9 @@ func (c *raceConn) connected(r *racer, conn net.Conn) bool {
 	c.mu.Lock()
 	if c.closed || c.winner != nil || c.over || c.dialErr != nil {
 		r.dead = true
+		if c.over && !c.closed && c.winner == nil {
+			c.lastErr = errReplayTooLarge
+		}
 		c.mu.Unlock()
 		c.dlmu.Unlock()
 		_ = conn.Close()
@@ -478,14 +499,16 @@ func (c *raceConn) readFirst(r *racer) {
 	c.mu.Lock()
 	var losers []net.Conn
 	won := false
-	if n > 0 {
-		if c.winner == nil && !c.closed {
-			losers = c.winLocked(r)
-			won = true
-		}
-	} else if c.winner != r {
+	// A racer that was dropped (a write to it failed) does not win: the stream
+	// through it misses bytes. Neither does any racer once the race is over.
+	open := c.winner == nil && !c.closed && !c.lost
+	switch {
+	case n > 0 && open && !r.dead:
+		losers = c.winLocked(r)
+		won = true
+	case c.winner != r:
 		r.dead = true
-		if c.winner == nil && !c.closed {
+		if n == 0 && open {
 			c.lastErr = err
 		}
 		losers = append(losers, r.conn)
@@ -516,7 +539,8 @@ func (c *raceConn) winLocked(r *racer) []net.Conn {
 		}
 	}
 	c.cancel()
-	close(c.settled)
+	c.settleLocked()
+	c.buf = nil // the winner needs no replay
 	return losers
 }
 
@@ -530,7 +554,7 @@ func (c *raceConn) logWin(r *racer) {
 // racer in order is kept, and no other is added.
 func (c *raceConn) commit() {
 	c.mu.Lock()
-	if c.winner != nil || c.closed {
+	if c.winner != nil || c.closed || c.lost {
 		c.mu.Unlock()
 		return
 	}
