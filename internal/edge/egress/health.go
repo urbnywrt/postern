@@ -42,6 +42,9 @@ const (
 	// maxConcurrentProbes bounds the members that a round probes at once. A node
 	// with a subscription of a hundred servers has a hundred members.
 	maxConcurrentProbes = 32
+	// maxDCAddrs bounds the datacenters of the health check: a round dials every
+	// one through every member at once.
+	maxDCAddrs = 8
 	// maxEchoAnswer bounds what is read of the answer of an echo service: the
 	// longest address is 45 bytes.
 	maxEchoAnswer = 128
@@ -96,12 +99,21 @@ func newCheckConfig(hc *edgev1.HealthCheck) (checkConfig, error) {
 		c.recoverThreshold = int(n)
 	}
 	if given := hc.GetDcAddrs(); len(given) > 0 {
+		// A datacenter that is listed twice is checked once: its state is kept by
+		// its address, and two checks a round would count two failures.
+		var dcs []string
 		for _, a := range given {
 			if _, _, err := rules.ParseHostPort(a); err != nil {
 				return checkConfig{}, fmt.Errorf("egress: dc_addrs: %q: %w", a, err)
 			}
+			if !slices.Contains(dcs, a) {
+				dcs = append(dcs, a)
+			}
 		}
-		c.dcAddrs = slices.Clone(given)
+		if len(dcs) > maxDCAddrs {
+			return checkConfig{}, fmt.Errorf("egress: dc_addrs: %d datacenters, at most %d", len(dcs), maxDCAddrs)
+		}
+		c.dcAddrs = dcs
 	}
 	if given := hc.GetEchoUrls(); len(given) > 0 {
 		for _, raw := range given {

@@ -72,6 +72,10 @@ func TestApplyRejectsBadConfigurationAndKeepsTheOld(t *testing.T) {
 		{"bad datacenter address", good, &edgev1.HealthCheck{DcAddrs: []string{"nonsense"}}, "dc_addrs"},
 		{"datacenter address with port 0", good, &edgev1.HealthCheck{DcAddrs: []string{"149.154.167.51:0"}}, "dc_addrs"},
 		{"empty datacenter address", good, &edgev1.HealthCheck{DcAddrs: []string{""}}, "dc_addrs"},
+		{"more than 8 datacenters", good, &edgev1.HealthCheck{DcAddrs: []string{
+			"192.0.2.1:443", "192.0.2.2:443", "192.0.2.3:443", "192.0.2.4:443", "192.0.2.5:443",
+			"192.0.2.6:443", "192.0.2.7:443", "192.0.2.8:443", "192.0.2.9:443",
+		}}, "at most 8"},
 		{"echo url of another scheme", good, &edgev1.HealthCheck{EchoUrls: []string{"ftp://echo.example/ip"}}, "echo_urls"},
 		{"echo url without a host", good, &edgev1.HealthCheck{EchoUrls: []string{"https:///ip"}}, "echo_urls"},
 		{"echo url with credentials", good, &edgev1.HealthCheck{EchoUrls: []string{"https://user:pw@echo.example/ip"}}, "echo_urls"},

@@ -2,8 +2,10 @@ package egress
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -274,5 +276,49 @@ func TestApplyDropsTheStateOfADatacenterThatIsGone(t *testing.T) {
 	}
 	if !m.reachable(target) {
 		t.Error("a datacenter that the health check dropped still makes its subnet unreachable")
+	}
+}
+
+// A round dials every datacenter through every member: the list is bounded.
+func TestNewCheckConfigTakesAtMost8Datacenters(t *testing.T) {
+	var dcs []string
+	for i := 1; i <= 9; i++ {
+		dcs = append(dcs, fmt.Sprintf("192.0.2.%d:443", i))
+	}
+	if _, err := newCheckConfig(&edgev1.HealthCheck{DcAddrs: dcs[:8]}); err != nil {
+		t.Errorf("8 datacenters: %v", err)
+	}
+	_, err := newCheckConfig(&edgev1.HealthCheck{DcAddrs: dcs})
+	if err == nil || !strings.Contains(err.Error(), "dc_addrs") || !strings.Contains(err.Error(), "8") {
+		t.Errorf("9 datacenters: error %v, want one about dc_addrs that names the limit", err)
+	}
+}
+
+// A datacenter that the list repeats is checked once a round, and so still
+// needs two failed rounds to be unreachable.
+func TestARepeatedDatacenterIsCheckedOnce(t *testing.T) {
+	c, err := newCheckConfig(&edgev1.HealthCheck{DcAddrs: []string{dcA, dcB, dcA}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(c.dcAddrs, ","); got != dcA+","+dcB {
+		t.Errorf("datacenters %s, want %s,%s", got, dcA, dcB)
+	}
+	s := newDCScript(nil)
+	s.fail(dcA)
+	r := newProbeRouter(newFakeClock())
+	d := s.dialer()
+	m := &member{key: "m", dialer: d}
+	target := netip.MustParseAddr("149.154.167.99")
+	dcRound(r, m, c)
+	if !m.reachable(target) {
+		t.Error("unreachable after one failed round")
+	}
+	if n := len(d.calls()); n != 2 {
+		t.Errorf("%d dials in a round, want 2", n)
+	}
+	dcRound(r, m, c)
+	if m.reachable(target) {
+		t.Error("reachable after two failed rounds")
 	}
 }
